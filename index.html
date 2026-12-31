@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NACHTBAHN HUB — Community Mods &amp; Builds</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#">
+        <span class="brand-dot"></span>
+        <span>NACHTBAHN</span>
+        <span class="brand-tag">HUB</span>
+      </a>
+
+      <nav class="nav">
+        <a href="#mods">Mods</a>
+        <a href="#upload">Upload</a>
+        <button type="button" class="btn btn-ghost" id="openHostBtn">24/7 Hosting</button>
+      </nav>
+
+      <div class="auth-box" id="authBox">
+        <button type="button" class="btn btn-ghost" id="openAuthBtn">Sign in / Register</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">COMMUNITY REPOSITORY</p>
+        <h1>Night highway builds, ECU tunes, and mods.</h1>
+        <p class="sub">
+          Browse and download community mods without an account. Create an account to publish
+          <code>mod.json</code>, <code>main.js</code>, and Windows/Linux archive packages.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#mods">Browse Mods</a>
+          <button type="button" class="btn btn-ghost" id="heroUploadBtn">Upload a Mod</button>
+        </div>
+      </div>
+
+      <div class="hero-stats">
+        <div class="stat">
+          <span class="stat-label">GUEST ACCESS</span>
+          <strong class="stat-value">FREE</strong>
+        </div>
+        <div class="stat">
+          <span class="stat-label">UPLOADS</span>
+          <strong class="stat-value">AUTH</strong>
+        </div>
+        <div class="stat">
+          <span class="stat-label">BACKEND</span>
+          <strong class="stat-value" id="backendBadge">LOCAL</strong>
+        </div>
+      </div>
+    </section>
+
+    <section id="mods" class="section">
+      <div class="section-head">
+        <h2>Mods</h2>
+        <div class="filters">
+          <input id="searchInput" type="search" placeholder="Search mods, authors, tags..." />
+          <select id="categoryFilter">
+            <option value="all">All categories</option>
+            <option value="Bikes">Bikes</option>
+            <option value="Physics">Physics</option>
+            <option value="Audio">Audio</option>
+            <option value="HUD">HUD</option>
+          </select>
+        </div>
+      </div>
+      <div class="mod-grid" id="modGrid"></div>
+    </section>
+
+    <section id="upload" class="section panel">
+      <div class="section-head">
+        <div>
+          <h2>Upload Mod</h2>
+          <p class="muted">Accounts are required to upload. Downloads stay open to everyone.</p>
+        </div>
+        <span class="pill" id="uploadAuthStatus">Signed out</span>
+      </div>
+
+      <form id="uploadForm" class="form-grid">
+        <label>
+          <span>Title</span>
+          <input id="modTitle" type="text" required placeholder="Kawasaki Ninja H2R Ultimate" />
+        </label>
+        <label>
+          <span>Category</span>
+          <select id="modCategory">
+            <option value="Bikes">Bikes</option>
+            <option value="Physics">Physics</option>
+            <option value="Audio">Audio</option>
+            <option value="HUD">HUD</option>
+          </select>
+        </label>
+        <label>
+          <span>Version</span>
+          <input id="modVersion" type="text" value="1.0.0" required />
+        </label>
+        <label>
+          <span>Mod File (Windows &amp; Linux archives, scripts, assets)</span>
+          <input
+            id="modFile"
+            type="file"
+            accept=".zip,.7z,.rar,.tar,.gz,.tgz,.xz,.bz2,.zst,.js,.json,.ogg,.wav,.glb"
+          />
+        </label>
+        <label class="full">
+          <span>Description</span>
+          <textarea id="modDesc" rows="3" required placeholder="Short changelog, base bike, keybinds..."></textarea>
+        </label>
+        <div class="full form-actions">
+          <button type="submit" class="btn btn-primary" id="uploadSubmitBtn">Publish Mod</button>
+          <span class="form-msg" id="uploadMsg"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-copy">
+        <strong>&copy; 2026 NACHTBAHN HUB</strong>
+        <p class="disclaimer">
+          Disclaimer: This website is community-hosted and is not affiliated with or endorsed by the
+          official game developers. Community-uploaded mods are provided as-is; the site and its
+          hosts are not responsible for malware, corrupted files, bans, crashes, or damages caused
+          by third-party mods. Always inspect files before running them.
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="authModal">
+    <form method="dialog" class="modal-card" id="authForm">
+      <div class="modal-head">
+        <h3 id="authTitle">Sign in</h3>
+        <button type="button" class="icon-btn" data-close="authModal">&times;</button>
+      </div>
+      <div class="tabs">
+        <button type="button" class="tab active" data-auth-tab="login">Sign in</button>
+        <button type="button" class="tab" data-auth-tab="register">Create account</button>
+      </div>
+      <label>
+        <span>Email</span>
+        <input id="authUser" type="email" required autocomplete="username" />
+      </label>
+      <label>
+        <span>Password</span>
+        <input id="authPass" type="password" required autocomplete="current-password" />
+      </label>
+      <p class="form-msg" id="authMsg"></p>
+      <div class="modal-actions">
+        <button type="submit" class="btn btn-primary" id="authSubmit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="hostModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>24/7 Hosting &amp; Cloud Accounts</h3>
+        <button type="button" class="icon-btn" data-close="hostModal">&times;</button>
+      </div>
+      <p class="muted">
+        Connect your Supabase project (Auth + Postgres + Storage) for accounts and mod uploads.
+        Guest downloads stay open without an account.
+      </p>
+      <form id="hostConfigForm" class="stack">
+        <label>
+          <span>Supabase URL</span>
+          <input id="sbUrl" type="url" placeholder="https://xxxx.supabase.co" />
+        </label>
+        <label>
+          <span>Supabase Anon Key</span>
+          <input id="sbKey" type="text" placeholder="eyJ..." />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="clearHostBtn">Use Local Mode</button>
+          <button type="submit" class="btn btn-primary">Save 24/7 Config</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
