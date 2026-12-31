@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>NACHTBAHN HUB — Community Mods &amp; Builds</title>
-  <link rel="stylesheet" href="styles.css" />
   <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -22,10 +22,20 @@
       </nav>
 
       <div class="auth-box" id="authBox">
-        <button type="button" class="btn btn-ghost" id="openAuthBtn">Sign in / Register</button>
+        <button type="button" class="btn btn-ghost" id="inBtn">Sign in / Register</button>
       </div>
     </div>
   </header>
+
+  <div class="notice-banner" role="region" aria-label="Community warning">
+    <div class="container notice-inner">
+      <span class="notice-badge">COMMUNITY</span>
+      <span>
+        Community-hosted website — not affiliated with official developers. Inspect third-party
+        mods and archives before running them.
+      </span>
+    </div>
+  </div>
 
   <main class="container">
     <section class="hero">
@@ -159,33 +169,6 @@
         <button type="submit" class="btn btn-primary" id="authSubmit">Continue</button>
       </div>
     </form>
-  </dialog>
-
-  <dialog class="modal" id="hostModal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3>24/7 Hosting &amp; Cloud Accounts</h3>
-        <button type="button" class="icon-btn" data-close="hostModal">&times;</button>
-      </div>
-      <p class="muted">
-        Connect your Supabase project (Auth + Postgres + Storage) for accounts and mod uploads.
-        Guest downloads stay open without an account.
-      </p>
-      <form id="hostConfigForm" class="stack">
-        <label>
-          <span>Supabase URL</span>
-          <input id="sbUrl" type="url" placeholder="https://xxxx.supabase.co" />
-        </label>
-        <label>
-          <span>Supabase Anon Key</span>
-          <input id="sbKey" type="text" placeholder="eyJ..." />
-        </label>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" id="clearHostBtn">Use Local Mode</button>
-          <button type="submit" class="btn btn-primary">Save 24/7 Config</button>
-        </div>
-      </form>
-    </div>
   </dialog>
 
   <script type="module" src="script.js"></script>
