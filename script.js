@@ -16,14 +16,7 @@ const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 const SEED_MODS = [
   {
-    id: 'demo-h2r',
-    title: 'Kawasaki Ninja H2R Ultimate',
-    category: 'Bikes',
-    version: '3.1.0',
-    author: 'Yvaine',
-    description: 'Open-exhaust H2R tune based on solling with ECU maps (Track, H2R, Quali on Y).',
-    downloads: 128,
-    file_path: ''
+    
   }
 ];
 
