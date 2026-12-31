@@ -16,7 +16,14 @@ const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 const SEED_MODS = [
   {
-    
+    id: 'demo-h2r',
+    title: 'Kawasaki Ninja H2R Ultimate',
+    category: 'Bikes',
+    version: '3.1.0',
+    author: 'Yvaine',
+    description: 'Open-exhaust H2R tune based on solling with ECU maps (Track, H2R, Quali on Y).',
+    downloads: 128,
+    file_path: ''
   }
 ];
 
@@ -26,7 +33,17 @@ const hasCloud = Boolean(
   !SUPABASE_CONFIG.url.includes('DEIN-PROJEKT')
 );
 
-const sb = hasCloud ? createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey) : null;
+const sb = hasCloud
+  ? createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        storageKey: 'nb_hub_auth_v1'
+      }
+    })
+  : null;
+
 let currentUser = null;
 
 function esc(s) {
@@ -42,16 +59,16 @@ function isAllowedModFile(file) {
   return ALLOWED_EXT.some((ext) => name.endsWith(ext));
 }
 
-async function refreshSession() {
-  if (sb) {
-    const { data } = await sb.auth.getUser();
-    currentUser = data?.user ? (data.user.email || data.user.id) : null;
-  } else {
-    currentUser = JSON.parse(localStorage.getItem(STORAGE_KEYS.session) || 'null')?.username || null;
-  }
-
+function renderAuthUI() {
   document.getElementById('backendBadge').textContent = sb ? 'SUPABASE' : 'LOCAL';
-  document.getElementById('uploadAuthStatus').textContent = currentUser ? `Signed in as ${currentUser}` : 'Signed out';
+  document.getElementById('uploadAuthStatus').textContent = currentUser
+    ? `Signed in as ${currentUser}`
+    : 'Signed out';
+
+  const submitBtn = document.getElementById('uploadSubmitBtn');
+  if (submitBtn) {
+    submitBtn.textContent = currentUser ? 'Publish Mod' : 'Sign in to Upload';
+  }
 
   const authBox = document.getElementById('authBox');
   if (currentUser) {
@@ -59,12 +76,33 @@ async function refreshSession() {
     document.getElementById('outBtn').onclick = async () => {
       if (sb) await sb.auth.signOut();
       localStorage.removeItem(STORAGE_KEYS.session);
-      await refreshSession();
+      setCurrentUserFromSession(null);
     };
   } else {
     authBox.innerHTML = `<button type="button" class="btn btn-ghost" id="inBtn">Sign in / Register</button>`;
     document.getElementById('inBtn').onclick = () => document.getElementById('authModal').showModal();
   }
+}
+
+function setCurrentUserFromSession(session) {
+  currentUser = session?.user ? (session.user.email || session.user.id) : null;
+  renderAuthUI();
+}
+
+async function refreshSession() {
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    setCurrentUserFromSession(data?.session || null);
+  } else {
+    const localSession = JSON.parse(localStorage.getItem(STORAGE_KEYS.session) || 'null');
+    setCurrentUserFromSession(localSession?.username ? { user: { email: localSession.username } } : null);
+  }
+}
+
+if (sb) {
+  sb.auth.onAuthStateChange((_event, session) => {
+    setCurrentUserFromSession(session);
+  });
 }
 
 async function fetchMods() {
@@ -101,15 +139,18 @@ async function renderMods() {
       if (sb && mod.file_path) {
         const { data } = sb.storage.from('mods').getPublicUrl(mod.file_path);
         window.open(data.publicUrl, '_blank', 'noopener');
-        await sb.rpc('increment_downloads', { mod_id: mod.id });
+        if (!String(mod.id).startsWith('demo-')) {
+          await sb.rpc('increment_downloads', { mod_id: mod.id });
+        }
       } else {
         const blob = new Blob([JSON.stringify({ title: mod.title, version: mod.version, author: mod.author }, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = `${mod.title.toLowerCase().replaceAll(/\s+/g, '_')}.json`;
         a.click();
+        URL.revokeObjectURL(a.href);
       }
-      renderMods();
+      await renderMods();
     };
   });
 }
@@ -134,18 +175,28 @@ document.getElementById('authForm').addEventListener('submit', async (e) => {
       ? await sb.auth.signUp({ email, password })
       : await sb.auth.signInWithPassword({ email, password });
     if (res.error) { msg.textContent = res.error.message; return; }
+    if (authTab === 'register' && !res.data?.session) {
+      msg.textContent = 'Account created. Check your email to confirm your login.';
+      return;
+    }
+    setCurrentUserFromSession(res.data?.session || null);
   } else {
     localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ username: email }));
+    setCurrentUserFromSession({ user: { email } });
   }
+
   msg.textContent = '';
   document.getElementById('authModal').close();
-  await refreshSession();
 });
 
 document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const msg = document.getElementById('uploadMsg');
-  if (!currentUser) { msg.textContent = 'Sign in required.'; document.getElementById('authModal').showModal(); return; }
+  if (!currentUser) {
+    msg.textContent = 'Sign in required.';
+    document.getElementById('authModal').showModal();
+    return;
+  }
 
   const title = document.getElementById('modTitle').value.trim();
   const category = document.getElementById('modCategory').value;
@@ -165,20 +216,38 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   }
 
   if (sb && file) {
-    const path = `${Date.now()}_${file.name.replaceAll(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const up = await sb.storage.from('mods').upload(path, file);
+    const safeName = file.name.replaceAll(/[^a-zA-Z0-9._-]/g, '_');
+    const path = `${Date.now()}_${safeName}`;
+    const up = await sb.storage.from('mods').upload(path, file, { upsert: false });
     if (up.error) { msg.textContent = up.error.message; return; }
-    const ins = await sb.from('mods').insert({ title, category, version, author: currentUser, description, file_path: path });
+
+    const ins = await sb.from('mods').insert({
+      title,
+      category,
+      version,
+      author: currentUser,
+      description,
+      file_path: path
+    });
     if (ins.error) { msg.textContent = ins.error.message; return; }
   } else {
     const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
-    localMods.unshift({ id: String(Date.now()), title, category, version, author: currentUser, description, downloads: 0, file_path: '' });
+    localMods.unshift({
+      id: String(Date.now()),
+      title,
+      category,
+      version,
+      author: currentUser,
+      description,
+      downloads: 0,
+      file_path: ''
+    });
     localStorage.setItem(STORAGE_KEYS.mods, JSON.stringify(localMods));
   }
 
   e.target.reset();
   msg.textContent = 'Published.';
-  renderMods();
+  await renderMods();
 });
 
 document.getElementById('openHostBtn').onclick = () => {
@@ -190,10 +259,12 @@ document.getElementById('hostConfigForm').onsubmit = (e) => {
   e.preventDefault();
   document.getElementById('hostModal').close();
 };
-document.getElementById('clearHostBtn').onclick = () => {
-  document.getElementById('hostModal').close();
+document.getElementById('heroUploadBtn').onclick = () => {
+  document.getElementById('upload').scrollIntoView({ behavior: 'smooth' });
 };
-document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => document.getElementById(b.dataset.close).close(); });
+document.querySelectorAll('[data-close]').forEach((b) => {
+  b.onclick = () => document.getElementById(b.dataset.close).close();
+});
 document.getElementById('searchInput').oninput = renderMods;
 document.getElementById('categoryFilter').onchange = renderMods;
 
