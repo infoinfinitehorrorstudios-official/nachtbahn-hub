@@ -45,9 +45,10 @@ const sb = hasCloud
   : null;
 
 let currentUser = null;
+let lastModsError = '';
 
 function esc(s) {
-  return String(s)
+  return String(s ?? '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -106,22 +107,53 @@ if (sb) {
 }
 
 async function fetchMods() {
+  lastModsError = '';
+
   if (sb) {
-    const { data, error } = await sb.from('mods').select('*').order('created_at', { ascending: false });
-    if (!error && Array.isArray(data)) return data;
+    const ordered = await sb
+      .from('mods')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (!ordered.error && Array.isArray(ordered.data)) {
+      return ordered.data;
+    }
+
+    console.warn('Supabase mods order fallback:', ordered.error);
+    const fallback = await sb.from('mods').select('*');
+    if (!fallback.error && Array.isArray(fallback.data)) {
+      return fallback.data;
+    }
+
+    lastModsError = fallback.error?.message || ordered.error?.message || 'Failed to load mods from Supabase.';
+    console.error('Supabase mods fetch error:', fallback.error || ordered.error);
+    return [];
   }
+
   return JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
 }
 
 async function renderMods() {
   const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
   const cat = document.getElementById('categoryFilter').value;
-  const mods = (await fetchMods()).filter((m) =>
+  const grid = document.getElementById('modGrid');
+
+  const allMods = await fetchMods();
+  if (sb && lastModsError) {
+    grid.innerHTML = `<p class="muted">Supabase error: ${esc(lastModsError)}</p>`;
+    return;
+  }
+
+  const mods = allMods.filter((m) =>
     (cat === 'all' || m.category === cat) &&
-    (!q || `${m.title} ${m.author} ${m.description}`.toLowerCase().includes(q))
+    (!q || `${m.title || ''} ${m.author || ''} ${m.description || ''}`.toLowerCase().includes(q))
   );
 
-  const grid = document.getElementById('modGrid');
+  if (!mods.length) {
+    grid.innerHTML = `<p class="muted">No mods found${q || cat !== 'all' ? ' for this filter' : ''}.</p>`;
+    return;
+  }
+
   grid.innerHTML = mods.map((m) => `
     <article class="card">
       <div class="card-top"><span class="pill">${esc(m.category)}</span><span class="card-meta">v${esc(m.version)}</span></div>
@@ -136,17 +168,22 @@ async function renderMods() {
     btn.onclick = async () => {
       const mod = mods.find((x) => String(x.id) === btn.dataset.dl);
       if (!mod) return;
+
       if (sb && mod.file_path) {
         const { data } = sb.storage.from('mods').getPublicUrl(mod.file_path);
         window.open(data.publicUrl, '_blank', 'noopener');
         if (!String(mod.id).startsWith('demo-')) {
-          await sb.rpc('increment_downloads', { mod_id: mod.id });
+          const rpcRes = await sb.rpc('increment_downloads', { mod_id: mod.id });
+          if (rpcRes.error) console.warn('increment_downloads error:', rpcRes.error);
         }
       } else {
-        const blob = new Blob([JSON.stringify({ title: mod.title, version: mod.version, author: mod.author }, null, 2)], { type: 'application/json' });
+        const blob = new Blob(
+          [JSON.stringify({ title: mod.title, version: mod.version, author: mod.author }, null, 2)],
+          { type: 'application/json' }
+        );
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = `${mod.title.toLowerCase().replaceAll(/\s+/g, '_')}.json`;
+        a.download = `${String(mod.title || 'mod').toLowerCase().replaceAll(/\s+/g, '_')}.json`;
         a.click();
         URL.revokeObjectURL(a.href);
       }
@@ -215,11 +252,14 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
     }
   }
 
-  if (sb && file) {
-    const safeName = file.name.replaceAll(/[^a-zA-Z0-9._-]/g, '_');
-    const path = `${Date.now()}_${safeName}`;
-    const up = await sb.storage.from('mods').upload(path, file, { upsert: false });
-    if (up.error) { msg.textContent = up.error.message; return; }
+  if (sb) {
+    let filePath = '';
+    if (file) {
+      const safeName = file.name.replaceAll(/[^a-zA-Z0-9._-]/g, '_');
+      filePath = `${Date.now()}_${safeName}`;
+      const up = await sb.storage.from('mods').upload(filePath, file, { upsert: false });
+      if (up.error) { msg.textContent = up.error.message; return; }
+    }
 
     const ins = await sb.from('mods').insert({
       title,
@@ -227,7 +267,7 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
       version,
       author: currentUser,
       description,
-      file_path: path
+      file_path: filePath
     });
     if (ins.error) { msg.textContent = ins.error.message; return; }
   } else {
@@ -246,6 +286,8 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   }
 
   e.target.reset();
+  document.getElementById('searchInput').value = '';
+  document.getElementById('categoryFilter').value = 'all';
   msg.textContent = 'Published.';
   await renderMods();
 });
