@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { SUPABASE_CONFIG } from './config.js';
 
 const STORAGE_KEYS = {
-  host: 'nb_hub_host_v1',
   mods: 'nb_hub_mods_v1',
   session: 'nb_hub_session_v1'
 };
@@ -27,17 +27,21 @@ const SEED_MODS = [
   }
 ];
 
-function getHost() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.host) || '{}'); }
-  catch { return {}; }
-}
+const hasCloud = Boolean(
+  SUPABASE_CONFIG?.url &&
+  SUPABASE_CONFIG?.anonKey &&
+  !SUPABASE_CONFIG.url.includes('DEIN-PROJEKT')
+);
 
-const host = getHost();
-const sb = host.url && host.key ? createClient(host.url, host.key) : null;
+const sb = hasCloud ? createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey) : null;
 let currentUser = null;
 
 function esc(s) {
-  return String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  return String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 }
 
 function isAllowedModFile(file) {
@@ -185,21 +189,16 @@ document.getElementById('uploadForm').addEventListener('submit', async (e) => {
 });
 
 document.getElementById('openHostBtn').onclick = () => {
-  document.getElementById('sbUrl').value = host.url || '';
-  document.getElementById('sbKey').value = host.key || '';
+  document.getElementById('sbUrl').value = SUPABASE_CONFIG.url || '';
+  document.getElementById('sbKey').value = SUPABASE_CONFIG.anonKey || '';
   document.getElementById('hostModal').showModal();
 };
 document.getElementById('hostConfigForm').onsubmit = (e) => {
   e.preventDefault();
-  localStorage.setItem(STORAGE_KEYS.host, JSON.stringify({
-    url: document.getElementById('sbUrl').value.trim(),
-    key: document.getElementById('sbKey').value.trim()
-  }));
-  location.reload();
+  document.getElementById('hostModal').close();
 };
 document.getElementById('clearHostBtn').onclick = () => {
-  localStorage.removeItem(STORAGE_KEYS.host);
-  location.reload();
+  document.getElementById('hostModal').close();
 };
 document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => document.getElementById(b.dataset.close).close(); });
 document.getElementById('searchInput').oninput = renderMods;
