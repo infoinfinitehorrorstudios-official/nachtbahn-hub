@@ -95,8 +95,8 @@
     <section class="section panel">
       <div class="section-head">
         <div>
-          <h2>Push Update (Keep Existing Mod &amp; History)</h2>
-          <p class="muted">Select one of your mods to release a new version in place without deleting the old one.</p>
+          <h2>Edit or Push Update</h2>
+          <p class="muted">Edit your current version in place without creating a new release, or push a new version and keep the previous one in history.</p>
         </div>
       </div>
 
@@ -106,7 +106,7 @@
           <select id="updateModSelect"></select>
         </label>
         <label>
-          <span>New Version</span>
+          <span>Version</span>
           <input id="updateVersion" type="text" required placeholder="1.1.0" />
         </label>
         <label>
@@ -118,7 +118,7 @@
           <div class="chip-grid" id="updateCategories"></div>
         </fieldset>
         <label class="full">
-          <span>New Mod Package</span>
+          <span>Mod Package (optional when editing without new release)</span>
           <input
             id="updateFile"
             type="file"
@@ -135,11 +135,16 @@
           />
         </label>
         <label class="full">
-          <span>Updated Description / Changelog (supports **bold** and - bullet lines)</span>
+          <span>Description / Changelog (supports **bold** and - bullet lines)</span>
           <textarea id="updateDesc" rows="5" required placeholder="What changed in this release..."></textarea>
         </label>
         <div class="full form-actions">
-          <button type="submit" class="btn btn-primary" id="updateSubmitBtn">Push New Version</button>
+          <button type="submit" class="btn btn-ghost" id="saveEditBtn" data-mode="edit">
+            Save Changes (No new version)
+          </button>
+          <button type="submit" class="btn btn-primary" id="updateSubmitBtn" data-mode="release">
+            Push New Version
+          </button>
           <span class="form-msg" id="updateMsg"></span>
         </div>
       </form>
