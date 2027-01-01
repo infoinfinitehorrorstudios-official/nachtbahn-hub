@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NACHTBAHN HUB — Upload &amp; Manage Mods</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-page="upload">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="index.html">
+        <span class="brand-dot"></span>
+        <span>NACHTBAHN</span>
+        <span class="brand-tag">HUB</span>
+      </a>
+
+      <nav class="nav">
+        <a href="index.html#mods">Mods</a>
+        <a href="upload.html" class="active-link">Upload &amp; Manage</a>
+      </nav>
+
+      <div class="auth-box" id="authBox">
+        <button type="button" class="btn btn-ghost" id="inBtn">Sign in / Register</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="notice-banner" role="region" aria-label="Community warning">
+    <div class="container notice-inner">
+      <span class="notice-badge">COMMUNITY</span>
+      <span>
+        Community-hosted website — not affiliated with official developers. Inspect third-party
+        mods and archives before running them.
+      </span>
+    </div>
+  </div>
+
+  <main class="container">
+    <section class="section panel">
+      <div class="section-head">
+        <div>
+          <h1>Upload Mod</h1>
+          <p class="muted">Publish a new build with one or more categories and an optional source repository.</p>
+        </div>
+        <span class="pill" id="uploadAuthStatus">Signed out</span>
+      </div>
+
+      <form id="uploadForm" class="form-grid">
+        <label>
+          <span>Title</span>
+          <input id="modTitle" type="text" required placeholder="Kawasaki Ninja H2R Ultimate" />
+        </label>
+        <label>
+          <span>Version</span>
+          <input id="modVersion" type="text" value="1.0.0" required />
+        </label>
+        <label class="full">
+          <span>Source Code Repository (optional, https://)</span>
+          <input id="modRepoUrl" type="url" placeholder="https://github.com/user/nachtbahn-mod" />
+        </label>
+        <fieldset class="full fieldset-box">
+          <legend>Categories (select all that describe your mod)</legend>
+          <div class="chip-grid" id="uploadCategories"></div>
+        </fieldset>
+        <label class="full">
+          <span>Mod File (Windows &amp; Linux archives, scripts, assets)</span>
+          <input
+            id="modFile"
+            type="file"
+            accept=".zip,.7z,.rar,.tar,.gz,.tgz,.xz,.bz2,.zst,.js,.json,.ogg,.wav,.glb"
+          />
+        </label>
+        <label class="full">
+          <span>Description</span>
+          <textarea id="modDesc" rows="3" required placeholder="Short changelog, base bike, keybinds..."></textarea>
+        </label>
+        <div class="full form-actions">
+          <button type="submit" class="btn btn-primary" id="uploadSubmitBtn">Publish Mod</button>
+          <span class="form-msg" id="uploadMsg"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="section panel">
+      <div class="section-head">
+        <div>
+          <h2>Push Update (Keep Existing Mod &amp; History)</h2>
+          <p class="muted">Select one of your mods to release a new version in place without deleting the old one.</p>
+        </div>
+      </div>
+
+      <form id="updateModForm" class="form-grid">
+        <label class="full">
+          <span>Your Mod</span>
+          <select id="updateModSelect"></select>
+        </label>
+        <label>
+          <span>New Version</span>
+          <input id="updateVersion" type="text" required placeholder="1.1.0" />
+        </label>
+        <label>
+          <span>Source Code Repository (optional, https://)</span>
+          <input id="updateRepoUrl" type="url" placeholder="https://github.com/user/nachtbahn-mod" />
+        </label>
+        <fieldset class="full fieldset-box">
+          <legend>Categories (select all that describe your mod)</legend>
+          <div class="chip-grid" id="updateCategories"></div>
+        </fieldset>
+        <label class="full">
+          <span>New Mod Package</span>
+          <input
+            id="updateFile"
+            type="file"
+            accept=".zip,.7z,.rar,.tar,.gz,.tgz,.xz,.bz2,.zst,.js,.json,.ogg,.wav,.glb"
+          />
+        </label>
+        <label class="full">
+          <span>Updated Description / Changelog</span>
+          <textarea id="updateDesc" rows="3" required placeholder="What changed in this release..."></textarea>
+        </label>
+        <div class="full form-actions">
+          <button type="submit" class="btn btn-primary" id="updateSubmitBtn">Push New Version</button>
+          <span class="form-msg" id="updateMsg"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-copy">
+        <strong>&copy; 2026 NACHTBAHN HUB</strong>
+        <p class="disclaimer">
+          Disclaimer: This website is community-hosted and is not affiliated with or endorsed by the
+          official game developers. Always inspect files before running them.
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="authModal">
+    <form method="dialog" class="modal-card" id="authForm">
+      <div class="modal-head">
+        <h3 id="authTitle">Sign in</h3>
+        <button type="button" class="icon-btn" data-close="authModal">&times;</button>
+      </div>
+      <div class="tabs">
+        <button type="button" class="tab active" data-auth-tab="login">Sign in</button>
+        <button type="button" class="tab" data-auth-tab="register">Create account</button>
+      </div>
+      <label>
+        <span>Email</span>
+        <input id="authUser" type="email" required autocomplete="username" />
+      </label>
+      <label>
+        <span>Password</span>
+        <input id="authPass" type="password" required autocomplete="current-password" />
+      </label>
+      <p class="form-msg" id="authMsg"></p>
+      <div class="modal-actions">
+        <button type="submit" class="btn btn-primary" id="authSubmit">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-wide" id="profileModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="profileModalTitle">Profile</h3>
+        <button type="button" class="icon-btn" data-close="profileModal">&times;</button>
+      </div>
+      <div class="profile-header">
+        <img id="profileAvatarView" class="avatar avatar-lg" src="icon.png" alt="Avatar" />
+        <div class="profile-meta">
+          <h4 id="profileNameView">Rider</h4>
+          <p id="profileBioView" class="muted"></p>
+          <span class="card-meta" id="profileModCount">0 mods</span>
+        </div>
+      </div>
+      <form id="profileEditForm" class="profile-form hidden">
+        <label>
+          <span>Display Name</span>
+          <input id="profileNameInput" type="text" maxlength="32" required />
+        </label>
+        <label>
+          <span>Bio</span>
+          <textarea id="profileBioInput" rows="2" maxlength="200"></textarea>
+        </label>
+        <label>
+          <span>Profile Picture (max 250&times;250 px)</span>
+          <input id="profileAvatarInput" type="file" accept="image/png,image/jpeg,image/webp" />
+        </label>
+        <div class="avatar-preview-row">
+          <img id="avatarPreview" class="avatar avatar-md" src="icon.png" alt="Preview" />
+          <span class="card-meta" id="avatarInfo">Max 250&times;250 px</span>
+        </div>
+        <p class="form-msg" id="profileMsg"></p>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">Save Profile</button>
+        </div>
+      </form>
+      <div class="profile-mods-wrap">
+        <h4>Published Mods</h4>
+        <div id="profileModsList" class="profile-mods-list"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
