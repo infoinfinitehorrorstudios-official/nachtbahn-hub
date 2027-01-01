@@ -1012,14 +1012,17 @@ onId('updateModForm', 'submit', async (e) => {
     return;
   }
 
+  const mode = e.submitter?.dataset?.mode || 'release';
+  const createHistory = mode === 'release';
+
   const modId = document.getElementById('updateModSelect').value;
   const mod = modsCache.find((m) => String(m.id) === modId);
   if (!mod || mod.author_id !== currentUserId) {
-    msg.textContent = 'Select one of your own mods.';
+    msg.textContent = 'Select one of your own mods (missing author_id?).';
     return;
   }
 
-  const newVersion = document.getElementById('updateVersion').value.trim();
+  const newVersion = document.getElementById('updateVersion').value.trim() || mod.version;
   const rawRepo = document.getElementById('updateRepoUrl').value.trim();
   const repoUrl = normalizeHttpsUrl(rawRepo);
   if (rawRepo && !repoUrl) {
@@ -1051,14 +1054,18 @@ onId('updateModForm', 'submit', async (e) => {
   }
 
   if (sb) {
-    if (mod.version !== newVersion || mod.file_path) {
-      await sb.from('mod_versions').insert({
+    if (createHistory && (mod.version !== newVersion || mod.file_path)) {
+      const hist = await sb.from('mod_versions').insert({
         mod_id: mod.id,
         version: mod.version,
         changelog: mod.description || '',
         file_path: mod.file_path || '',
         downloads: mod.downloads || 0
       });
+      if (hist.error) {
+        msg.textContent = `History error: ${hist.error.message}`;
+        return;
+      }
     }
 
     const upd = await sb
@@ -1081,16 +1088,18 @@ onId('updateModForm', 'submit', async (e) => {
       return;
     }
   } else {
-    const allVersions = getLocalVersions();
-    allVersions[mod.id] = allVersions[mod.id] || [];
-    allVersions[mod.id].unshift({
-      id: String(Date.now()),
-      version: mod.version,
-      changelog: mod.description,
-      file_path: '',
-      downloads: mod.downloads || 0
-    });
-    saveLocalVersions(allVersions);
+    if (createHistory) {
+      const allVersions = getLocalVersions();
+      allVersions[mod.id] = allVersions[mod.id] || [];
+      allVersions[mod.id].unshift({
+        id: String(Date.now()),
+        version: mod.version,
+        changelog: mod.description,
+        file_path: '',
+        downloads: mod.downloads || 0
+      });
+      saveLocalVersions(allVersions);
+    }
 
     const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
     const idx = localMods.findIndex((x) => String(x.id) === String(mod.id));
@@ -1108,7 +1117,9 @@ onId('updateModForm', 'submit', async (e) => {
     }
   }
 
-  msg.textContent = `Updated to v${newVersion}. Previous version kept in history.`;
+  msg.textContent = createHistory
+    ? `Updated to v${newVersion}. Previous version kept in history.`
+    : `Saved changes to v${newVersion} (no new version created).`;
   await fetchMods();
   populateUpdateModSelect();
 });
