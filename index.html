@@ -7,18 +7,18 @@
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-page="hub">
   <header class="topbar">
     <div class="container topbar-inner">
-      <a class="brand" href="#">
+      <a class="brand" href="index.html">
         <span class="brand-dot"></span>
         <span>NACHTBAHN</span>
         <span class="brand-tag">HUB</span>
       </a>
 
       <nav class="nav">
-        <a href="#mods">Mods</a>
-        <a href="#upload">Upload</a>
+        <a href="index.html#mods" class="active-link">Mods</a>
+        <a href="upload.html">Upload &amp; Manage</a>
       </nav>
 
       <div class="auth-box" id="authBox">
@@ -43,12 +43,13 @@
         <p class="eyebrow">COMMUNITY REPOSITORY</p>
         <h1>Night highway builds, ECU tunes, and mods.</h1>
         <p class="sub">
-          Browse and download community mods without an account. Create an account to publish
-          <code>mod.json</code>, <code>main.js</code>, and Windows/Linux archive packages.
+          Browse and download community mods without an account. Use
+          <a href="upload.html">Upload &amp; Manage</a> to publish builds, push version updates, and
+          link source repositories.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#mods">Browse Mods</a>
-          <button type="button" class="btn btn-ghost" id="heroUploadBtn">Upload a Mod</button>
+          <a class="btn btn-ghost" href="upload.html">Upload a Mod</a>
         </div>
       </div>
 
@@ -92,60 +93,6 @@
       </div>
       <div class="mod-grid" id="modGrid"></div>
     </section>
-
-    <section id="upload" class="section panel">
-      <div class="section-head">
-        <div>
-          <h2>Upload Mod</h2>
-          <p class="muted">Accounts are required to upload. Downloads stay open to everyone.</p>
-        </div>
-        <span class="pill" id="uploadAuthStatus">Signed out</span>
-      </div>
-
-      <form id="uploadForm" class="form-grid">
-        <label>
-          <span>Title</span>
-          <input id="modTitle" type="text" required placeholder="Kawasaki Ninja H2R Ultimate" />
-        </label>
-        <label>
-          <span>Category</span>
-          <select id="modCategory">
-            <option value="Bikes">Bikes</option>
-            <option value="Map">Map</option>
-            <option value="Environment">Environment</option>
-            <option value="Physics">Physics</option>
-            <option value="ECU / Tuning">ECU / Tuning</option>
-            <option value="Audio">Audio</option>
-            <option value="Liveries">Liveries</option>
-            <option value="HUD">HUD</option>
-            <option value="Camera">Camera</option>
-            <option value="Scripts">Scripts</option>
-            <option value="Tools">Tools</option>
-            <option value="Other">Other</option>
-          </select>
-        </label>
-        <label>
-          <span>Version</span>
-          <input id="modVersion" type="text" value="1.0.0" required />
-        </label>
-        <label>
-          <span>Mod File (Windows &amp; Linux archives, scripts, assets)</span>
-          <input
-            id="modFile"
-            type="file"
-            accept=".zip,.7z,.rar,.tar,.gz,.tgz,.xz,.bz2,.zst,.js,.json,.ogg,.wav,.glb"
-          />
-        </label>
-        <label class="full">
-          <span>Description</span>
-          <textarea id="modDesc" rows="3" required placeholder="Short changelog, base bike, keybinds..."></textarea>
-        </label>
-        <div class="full form-actions">
-          <button type="submit" class="btn btn-primary" id="uploadSubmitBtn">Publish Mod</button>
-          <span class="form-msg" id="uploadMsg"></span>
-        </div>
-      </form>
-    </section>
   </main>
 
   <footer class="footer">
@@ -154,9 +101,8 @@
         <strong>&copy; 2026 NACHTBAHN HUB</strong>
         <p class="disclaimer">
           Disclaimer: This website is community-hosted and is not affiliated with or endorsed by the
-          official game developers. Community-uploaded mods are provided as-is; the site and its
-          hosts are not responsible for malware, corrupted files, bans, crashes, or damages caused
-          by third-party mods. Always inspect files before running them.
+          official game developers. Community-uploaded mods are provided as-is; always inspect files
+          before running them.
         </p>
       </div>
     </div>
@@ -227,9 +173,20 @@
       </form>
 
       <div class="profile-mods-wrap">
-        <h4>Published Mods</h4>
+        <h4>Published Mods (click to open)</h4>
         <div id="profileModsList" class="profile-mods-list"></div>
       </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal modal-wide" id="versionsModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="versionsModalTitle">Version History</h3>
+        <button type="button" class="icon-btn" data-close="versionsModal">&times;</button>
+      </div>
+      <div id="versionsRepoBox" class="card-meta"></div>
+      <div id="versionsList" class="profile-mods-list"></div>
     </div>
   </dialog>
 
