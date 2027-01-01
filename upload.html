@@ -42,7 +42,7 @@
       <div class="section-head">
         <div>
           <h1>Upload Mod</h1>
-          <p class="muted">Publish a new build with one or more categories and an optional source repository.</p>
+          <p class="muted">Publish a new build with one or more categories, preview media, and an optional source repository.</p>
         </div>
         <span class="pill" id="uploadAuthStatus">Signed out</span>
       </div>
@@ -70,6 +70,15 @@
             id="modFile"
             type="file"
             accept=".zip,.7z,.rar,.tar,.gz,.tgz,.xz,.bz2,.zst,.js,.json,.ogg,.wav,.glb"
+          />
+        </label>
+        <label class="full">
+          <span>Preview Images &amp; Videos (optional, up to 6 files: PNG/JPG/WebP/MP4/WebM)</span>
+          <input
+            id="modMedia"
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
           />
         </label>
         <label class="full">
@@ -114,6 +123,15 @@
             id="updateFile"
             type="file"
             accept=".zip,.7z,.rar,.tar,.gz,.tgz,.xz,.bz2,.zst,.js,.json,.ogg,.wav,.glb"
+          />
+        </label>
+        <label class="full">
+          <span>Additional Preview Images &amp; Videos (optional, up to 6 files)</span>
+          <input
+            id="updateMedia"
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
           />
         </label>
         <label class="full">
