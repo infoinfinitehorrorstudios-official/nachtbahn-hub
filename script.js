@@ -86,6 +86,49 @@ function esc(s) {
     .replaceAll('"', '&quot;');
 }
 
+function formatInline(text) {
+  return esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
+function renderRichText(raw) {
+  const normalized = String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\s+-\s+(?=\S)/g, '\n- ')
+    .replace(/\s+(\*\*[^*]+\*\*)/g, '\n$1');
+
+  const lines = normalized.split('\n');
+  const html = [];
+  let inList = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(trimmed)) {
+      if (!inList) {
+        html.push('<ul>');
+        inList = true;
+      }
+      html.push(`<li>${formatInline(trimmed.replace(/^[-*]\s+/, ''))}</li>`);
+    } else {
+      if (inList) {
+        html.push('</ul>');
+        inList = false;
+      }
+      html.push(`<p>${formatInline(trimmed)}</p>`);
+    }
+  }
+
+  if (inList) html.push('</ul>');
+  return html.join('') || '<p></p>';
+}
+
 function normalizeHttpsUrl(raw) {
   const val = String(raw || '').trim();
   if (!val) return '';
@@ -391,7 +434,7 @@ async function openPreviewModal(modId) {
 
   document.getElementById('previewTitle').textContent = mod.title || 'Mod Preview';
   document.getElementById('previewVersion').textContent = `v${mod.version || '1.0.0'}`;
-  document.getElementById('previewDesc').textContent = mod.description || '';
+  document.getElementById('previewDesc').innerHTML = renderRichText(mod.description || '');
   document.getElementById('previewAuthorName').textContent = authorInfo.name;
   document.getElementById('previewAuthorAvatar').src = authorInfo.avatar;
   document.getElementById('previewDownloads').textContent = `${mod.downloads || 0} downloads`;
@@ -481,7 +524,8 @@ async function openVersionsModal(modId) {
     <div class="profile-mod-item">
       <div>
         <strong>Current: v${esc(mod.version)}</strong>
-        <div class="card-meta">${esc(mod.description)} &bull; ${mod.downloads || 0} downloads</div>
+        <div class="rich-desc">${renderRichText(mod.description)}</div>
+        <div class="card-meta">${mod.downloads || 0} downloads</div>
       </div>
       <button type="button" class="btn btn-primary" id="dlCurrentVersionBtn">Download</button>
     </div>
@@ -489,7 +533,8 @@ async function openVersionsModal(modId) {
       <div class="profile-mod-item">
         <div>
           <strong>v${esc(v.version)}</strong>
-          <div class="card-meta">${esc(v.changelog || 'Previous release')} &bull; ${v.downloads || 0} downloads</div>
+          <div class="rich-desc">${renderRichText(v.changelog || 'Previous release')}</div>
+          <div class="card-meta">${v.downloads || 0} downloads</div>
         </div>
         ${v.file_path
           ? `<button type="button" class="btn btn-ghost" data-dl-ver="${esc(v.id)}" data-path="${esc(v.file_path)}">Download</button>`
@@ -568,7 +613,7 @@ async function renderMods() {
           <span class="card-meta">v${esc(m.version)}</span>
         </div>
         <h3>${esc(m.title)}</h3>
-        <p>${esc(m.description)}</p>
+        <div class="rich-desc">${renderRichText(m.description)}</div>
         <button type="button" class="author-btn" ${profileAttr}>
           <img class="avatar avatar-sm" src="${esc(authorInfo.avatar)}" alt="" />
           <span>${esc(authorInfo.name)}</span>
