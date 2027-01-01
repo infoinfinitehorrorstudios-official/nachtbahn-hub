@@ -13,6 +13,14 @@ const MOD_CATEGORIES = [
   'Audio', 'Liveries', 'HUD', 'Camera', 'Scripts', 'Tools', 'Other'
 ];
 
+const MOD_STATUSES = {
+  active: { label: 'Active', css: 'status-active', note: null },
+  wip: { label: 'WIP', css: 'status-wip', note: 'Work in progress — expect bugs or breaking changes.' },
+  deprecated: { label: 'Deprecated', css: 'status-deprecated', note: 'Deprecated — use with caution.' },
+  archived: { label: 'Archived', css: 'status-archived', note: 'Archived — no further updates planned.' },
+  discontinued: { label: 'Discontinued', css: 'status-discontinued', note: 'Discontinued — no longer maintained.' }
+};
+
 const ALLOWED_EXT = [
   '.zip', '.7z', '.rar', '.tar', '.gz', '.tgz', '.xz', '.bz2', '.zst',
   '.js', '.json', '.ogg', '.wav', '.glb'
@@ -31,6 +39,7 @@ const SEED_MODS = [
     title: 'Kawasaki Ninja H2R Ultimate',
     category: 'Bikes',
     categories: ['Bikes', 'ECU / Tuning'],
+    status: 'active',
     version: '3.1.0',
     author: 'Yvaine',
     description: 'Open-exhaust H2R tune with ECU maps (Track, H2R, Quali).',
@@ -84,6 +93,16 @@ function esc(s) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+function normalizeStatus(status) {
+  return Object.prototype.hasOwnProperty.call(MOD_STATUSES, status) ? status : 'active';
+}
+
+function renderStatusBadge(status) {
+  const key = normalizeStatus(status);
+  const cfg = MOD_STATUSES[key];
+  return `<span class="status-pill ${cfg.css}" data-status="${esc(key)}">${esc(cfg.label)}</span>`;
 }
 
 function formatInline(text) {
@@ -216,6 +235,12 @@ function saveLocalVersions(obj) {
   localStorage.setItem(STORAGE_KEYS.versions, JSON.stringify(obj));
 }
 
+function canManageMod(mod) {
+  if (!mod) return false;
+  if (!sb) return Boolean(currentUserId && mod.author_id === currentUserId);
+  return Boolean(currentUserId && mod.author_id && mod.author_id === currentUserId);
+}
+
 async function ensureOwnProfile() {
   if (!currentUserId) return null;
   if (sb) {
@@ -314,9 +339,52 @@ async function fetchMods() {
   return modsCache;
 }
 
-function renderMediaManageList(containerId, items, onRemove) {
+async function deleteModCompletely(mod) {
+  if (!mod) throw new Error('Mod not found.');
+  if (!canManageMod(mod)) throw new Error('Only the author can delete this mod.');
+
+  if (!sb) {
+    const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
+    localStorage.setItem(
+      STORAGE_KEYS.mods,
+      JSON.stringify(localMods.filter((m) => String(m.id) !== String(mod.id)))
+    );
+    const versions = getLocalVersions();
+    delete versions[String(mod.id)];
+    saveLocalVersions(versions);
+    return;
+  }
+
+  const paths = new Set();
+  if (mod.file_path) paths.add(mod.file_path);
+  if (Array.isArray(mod.preview_media)) {
+    for (const item of mod.preview_media) {
+      if (item?.path) paths.add(item.path);
+    }
+  }
+
+  if (!String(mod.id).startsWith('demo-')) {
+    const { data: vers } = await sb.from('mod_versions').select('file_path').eq('mod_id', mod.id);
+    if (Array.isArray(vers)) {
+      for (const v of vers) {
+        if (v?.file_path) paths.add(v.file_path);
+      }
+    }
+  }
+
+  const { error } = await sb.from('mods').delete().eq('id', mod.id).eq('author_id', currentUserId);
+  if (error) throw error;
+
+  if (paths.size > 0) {
+    await sb.storage.from('mods').remove([...paths]);
+  }
+}
+
+function renderMediaManageList(containerId, queueRef, onChanged) {
   const box = document.getElementById(containerId);
   if (!box) return;
+  const items = queueRef();
+
   if (!items.length) {
     box.innerHTML = `<span class="card-meta">0 / ${MAX_MEDIA_FILES} preview files</span>`;
     return;
@@ -339,11 +407,15 @@ function renderMediaManageList(containerId, items, onRemove) {
   }).join('');
 
   box.querySelectorAll('[data-rm-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => onRemove(Number(btn.dataset.rmIdx)));
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.rmIdx);
+      const next = queueRef().filter((_, i) => i !== idx);
+      onChanged(next);
+    });
   });
 }
 
-function populateUpdateModSelect() {
+function populateUpdateModSelect(preferredId = '') {
   const sel = document.getElementById('updateModSelect');
   if (!sel) return;
 
@@ -351,13 +423,19 @@ function populateUpdateModSelect() {
   if (!mine.length) {
     sel.innerHTML = '<option value="">Sign in to manage your mods</option>';
     updateMediaQueue = [];
-    renderMediaManageList('updateMediaList', [], () => {});
+    renderMediaManageList('updateMediaList', () => updateMediaQueue, (next) => {
+      updateMediaQueue = next;
+    });
     return;
   }
 
   sel.innerHTML = mine
     .map((m) => `<option value="${esc(m.id)}">${esc(m.title)} (v${esc(m.version)})</option>`)
     .join('');
+
+  if (preferredId && mine.some((m) => String(m.id) === String(preferredId))) {
+    sel.value = String(preferredId);
+  }
 
   syncUpdateFormFromSelected();
 }
@@ -369,15 +447,17 @@ function syncUpdateFormFromSelected() {
   if (!mod) return;
 
   document.getElementById('updateVersion').value = mod.version || '1.0.0';
+  document.getElementById('updateStatus').value = normalizeStatus(mod.status);
   document.getElementById('updateRepoUrl').value = mod.repo_url || '';
   document.getElementById('updateDesc').value = mod.description || '';
   renderCategoryCheckboxes('updateCategories', getModCategories(mod));
 
   updateMediaQueue = getPreviewItems(mod);
-  renderMediaManageList('updateMediaList', updateMediaQueue, (idx) => {
-    updateMediaQueue.splice(idx, 1);
-    renderMediaManageList('updateMediaList', updateMediaQueue, arguments.callee);
-  });
+  const rerenderUpdate = (next) => {
+    updateMediaQueue = next;
+    renderMediaManageList('updateMediaList', () => updateMediaQueue, rerenderUpdate);
+  };
+  rerenderUpdate(updateMediaQueue);
 }
 
 async function triggerModDownload(mod) {
@@ -389,7 +469,7 @@ async function triggerModDownload(mod) {
     }
   } else {
     const blob = new Blob(
-      [JSON.stringify({ title: mod.title, version: mod.version, author: getAuthorDisplay(mod).name }, null, 2)],
+      [JSON.stringify({ title: mod.title, version: mod.version, status: normalizeStatus(mod.status), author: getAuthorDisplay(mod).name }, null, 2)],
       { type: 'application/json' }
     );
     const a = document.createElement('a');
@@ -509,6 +589,8 @@ async function openPreviewModal(modId) {
 
   const authorInfo = getAuthorDisplay(mod);
   const cats = getModCategories(mod);
+  const statusKey = normalizeStatus(mod.status);
+  const statusCfg = MOD_STATUSES[statusKey];
   const safeRepo = normalizeHttpsUrl(mod.repo_url);
 
   previewItems = getPreviewItems(mod);
@@ -517,6 +599,19 @@ async function openPreviewModal(modId) {
 
   document.getElementById('previewTitle').textContent = mod.title || 'Mod Preview';
   document.getElementById('previewVersion').textContent = `v${mod.version || '1.0.0'}`;
+  const badgeEl = document.getElementById('previewStatusBadge');
+  if (badgeEl) badgeEl.innerHTML = renderStatusBadge(statusKey);
+
+  const bannerEl = document.getElementById('previewStatusBanner');
+  if (bannerEl) {
+    if (statusCfg.note) {
+      bannerEl.textContent = statusCfg.note;
+      bannerEl.classList.remove('hidden');
+    } else {
+      bannerEl.classList.add('hidden');
+    }
+  }
+
   document.getElementById('previewDesc').innerHTML = renderRichText(mod.description || '');
   document.getElementById('previewAuthorName').textContent = authorInfo.name;
   document.getElementById('previewAuthorAvatar').src = authorInfo.avatar;
@@ -558,6 +653,32 @@ async function openPreviewModal(modId) {
     repoLink.classList.remove('hidden');
   } else {
     repoLink.classList.add('hidden');
+  }
+
+  const editLink = document.getElementById('previewEditLink');
+  const deleteBtn = document.getElementById('previewDeleteBtn');
+  const canManage = canManageMod(mod);
+
+  if (editLink) {
+    editLink.href = `upload.html?edit=${encodeURIComponent(mod.id)}`;
+    editLink.classList.toggle('hidden', !canManage);
+  }
+  if (deleteBtn) {
+    deleteBtn.classList.toggle('hidden', !canManage);
+    deleteBtn.disabled = false;
+    deleteBtn.onclick = async () => {
+      if (!confirm(`Delete "${mod.title}" permanently?`)) return;
+      deleteBtn.disabled = true;
+      try {
+        await deleteModCompletely(mod);
+        clearPreviewStage();
+        document.getElementById('modPreviewModal')?.close();
+        if (PAGE === 'hub') await renderMods();
+      } catch (err) {
+        alert(`Delete failed: ${err.message}`);
+        deleteBtn.disabled = false;
+      }
+    };
   }
 
   document.getElementById('modPreviewModal')?.showModal();
@@ -639,6 +760,7 @@ async function renderMods() {
 
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   const cat = document.getElementById('categoryFilter')?.value || 'all';
+  const st = document.getElementById('statusFilter')?.value || 'all';
   const grid = document.getElementById('modGrid');
   if (!grid) return;
 
@@ -650,15 +772,17 @@ async function renderMods() {
 
   const mods = allMods.filter((m) => {
     const cats = getModCategories(m);
+    const statusKey = normalizeStatus(m.status);
     const authorName = getAuthorDisplay(m).name.toLowerCase();
     return (
       (cat === 'all' || cats.includes(cat)) &&
-      (!q || `${m.title || ''} ${cats.join(' ')} ${authorName} ${m.author || ''} ${m.description || ''}`.toLowerCase().includes(q))
+      (st === 'all' || statusKey === st) &&
+      (!q || `${m.title || ''} ${cats.join(' ')} ${statusKey} ${authorName} ${m.author || ''} ${m.description || ''}`.toLowerCase().includes(q))
     );
   });
 
   if (!mods.length) {
-    grid.innerHTML = `<p class="muted">No mods found${q || cat !== 'all' ? ' for this filter' : ''}.</p>`;
+    grid.innerHTML = `<p class="muted">No mods found${q || cat !== 'all' || st !== 'all' ? ' for this filter' : ''}.</p>`;
     return;
   }
 
@@ -679,7 +803,10 @@ async function renderMods() {
       <article class="card" id="mod-${esc(m.id)}" data-mod-id="${esc(m.id)}">
         ${coverHtml}
         <div class="card-top">
-          <div class="chip-row">${cats.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}</div>
+          <div class="chip-row">
+            ${renderStatusBadge(m.status)}
+            ${cats.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}
+          </div>
           <span class="card-meta">v${esc(m.version)}</span>
         </div>
         <h3>${esc(m.title)}</h3>
@@ -795,12 +922,11 @@ function bindSingleMediaInput(inputId, queueRefGetter, queueRefSetter, listId, m
     queueRefSetter(next);
     if (msgEl) msgEl.textContent = '';
 
-    const rerender = () => renderMediaManageList(listId, queueRefGetter(), (idx) => {
-      const updated = queueRefGetter().filter((_, i) => i !== idx);
+    const rerender = (updated) => {
       queueRefSetter(updated);
-      rerender();
-    });
-    rerender();
+      renderMediaManageList(listId, queueRefGetter, rerender);
+    };
+    rerender(next);
   });
 }
 
@@ -891,7 +1017,8 @@ async function setCurrentSession(session) {
     await renderMods();
   } else {
     await fetchMods();
-    populateUpdateModSelect();
+    const editParam = new URLSearchParams(window.location.search).get('edit') || '';
+    populateUpdateModSelect(editParam);
   }
 }
 
@@ -1011,6 +1138,7 @@ onId('uploadForm', 'submit', async (e) => {
 
   const title = document.getElementById('modTitle').value.trim();
   const version = document.getElementById('modVersion').value.trim() || '1.0.0';
+  const status = normalizeStatus(document.getElementById('modStatus')?.value);
   const rawRepo = document.getElementById('modRepoUrl').value.trim();
   const repoUrl = normalizeHttpsUrl(rawRepo);
   if (rawRepo && !repoUrl) { msg.textContent = 'Repository URL must start with https://.'; return; }
@@ -1038,14 +1166,14 @@ onId('uploadForm', 'submit', async (e) => {
       if (up.error) { msg.textContent = up.error.message; return; }
     }
     const ins = await sb.from('mods').insert({
-      author_id: currentUserId, title, category: categories[0], categories, version,
+      author_id: currentUserId, title, category: categories[0], categories, status, version,
       author: authorName, description, repo_url: repoUrl, preview_media: previewMedia, file_path: filePath
     });
     if (ins.error) { msg.textContent = ins.error.message; return; }
   } else {
     const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
     localMods.unshift({
-      id: String(Date.now()), author_id: currentUserId, title, category: categories[0], categories,
+      id: String(Date.now()), author_id: currentUserId, title, category: categories[0], categories, status,
       version, author: authorName, description, repo_url: repoUrl, preview_media: previewMedia, downloads: 0, file_path: ''
     });
     localStorage.setItem(STORAGE_KEYS.mods, JSON.stringify(localMods));
@@ -1053,7 +1181,7 @@ onId('uploadForm', 'submit', async (e) => {
 
   e.target.reset();
   uploadMediaQueue = [];
-  renderMediaManageList('uploadMediaList', [], () => {});
+  renderMediaManageList('uploadMediaList', () => uploadMediaQueue, (next) => { uploadMediaQueue = next; });
   renderCategoryCheckboxes('uploadCategories', ['Bikes']);
   msg.textContent = 'Published.';
   await fetchMods();
@@ -1061,6 +1189,37 @@ onId('uploadForm', 'submit', async (e) => {
 });
 
 onId('updateModSelect', 'change', syncUpdateFormFromSelected);
+
+onId('deleteModBtn', 'click', async () => {
+  const msg = document.getElementById('updateMsg');
+  const btn = document.getElementById('deleteModBtn');
+  if (!currentUserId) {
+    if (msg) msg.textContent = 'Sign in required.';
+    document.getElementById('authModal')?.showModal();
+    return;
+  }
+
+  const modId = document.getElementById('updateModSelect')?.value;
+  const mod = modsCache.find((m) => String(m.id) === String(modId));
+  if (!mod || !canManageMod(mod)) {
+    if (msg) msg.textContent = 'Select one of your own mods to delete.';
+    return;
+  }
+
+  if (!confirm(`Delete "${mod.title}" permanently? This cannot be undone.`)) return;
+  if (btn) btn.disabled = true;
+
+  try {
+    await deleteModCompletely(mod);
+    await fetchMods();
+    populateUpdateModSelect();
+    if (msg) msg.textContent = `Deleted "${mod.title}".`;
+  } catch (err) {
+    if (msg) msg.textContent = `Delete failed: ${err.message}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
 
 onId('updateModForm', 'submit', async (e) => {
   e.preventDefault();
@@ -1072,12 +1231,13 @@ onId('updateModForm', 'submit', async (e) => {
 
   const modId = document.getElementById('updateModSelect').value;
   const mod = modsCache.find((m) => String(m.id) === modId);
-  if (!mod || mod.author_id !== currentUserId) {
+  if (!mod || !canManageMod(mod)) {
     msg.textContent = 'Select one of your own mods (missing author_id?).';
     return;
   }
 
   const newVersion = document.getElementById('updateVersion').value.trim() || mod.version;
+  const status = normalizeStatus(document.getElementById('updateStatus')?.value);
   const rawRepo = document.getElementById('updateRepoUrl').value.trim();
   const repoUrl = normalizeHttpsUrl(rawRepo);
   if (rawRepo && !repoUrl) { msg.textContent = 'Repository URL must start with https://.'; return; }
@@ -1112,7 +1272,7 @@ onId('updateModForm', 'submit', async (e) => {
     }
 
     const upd = await sb.from('mods').update({
-      version: newVersion, category: categories[0], categories, description,
+      version: newVersion, status, category: categories[0], categories, description,
       repo_url: repoUrl, preview_media: mergedMedia, file_path: newFilePath, updated_at: new Date().toISOString()
     }).eq('id', mod.id).eq('author_id', currentUserId);
     if (upd.error) { msg.textContent = upd.error.message; return; }
@@ -1126,7 +1286,7 @@ onId('updateModForm', 'submit', async (e) => {
     const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
     const idx = localMods.findIndex((x) => String(x.id) === String(mod.id));
     if (idx >= 0) {
-      localMods[idx] = { ...localMods[idx], version: newVersion, category: categories[0], categories, description, repo_url: repoUrl, preview_media: mergedMedia };
+      localMods[idx] = { ...localMods[idx], version: newVersion, status, category: categories[0], categories, description, repo_url: repoUrl, preview_media: mergedMedia };
       localStorage.setItem(STORAGE_KEYS.mods, JSON.stringify(localMods));
     }
   }
@@ -1135,7 +1295,7 @@ onId('updateModForm', 'submit', async (e) => {
     ? `Updated to v${newVersion}. Previous version kept in history.`
     : `Saved changes to v${newVersion} (no new version created).`;
   await fetchMods();
-  populateUpdateModSelect();
+  populateUpdateModSelect(mod.id);
 });
 
 document.querySelectorAll('[data-close]').forEach((b) => {
@@ -1149,10 +1309,11 @@ document.getElementById('modPreviewModal')?.addEventListener('cancel', clearPrev
 
 onId('searchInput', 'input', renderMods);
 onId('categoryFilter', 'change', renderMods);
+onId('statusFilter', 'change', renderMods);
 
 renderCategoryCheckboxes('uploadCategories', ['Bikes']);
 renderCategoryCheckboxes('updateCategories', ['Bikes']);
-renderMediaManageList('uploadMediaList', [], () => {});
+renderMediaManageList('uploadMediaList', () => uploadMediaQueue, (next) => { uploadMediaQueue = next; });
 
 await refreshSession();
 if (PAGE === 'hub' && window.location.hash) {
