@@ -74,7 +74,7 @@
         <h2>Mods</h2>
         <div class="filters">
           <input id="searchInput" type="search" placeholder="Search mods, authors, tags..." />
-          <select id="categoryFilter">
+          <select id="categoryFilter" aria-label="Filter by category">
             <option value="all">All categories</option>
             <option value="Bikes">Bikes</option>
             <option value="Map">Map</option>
@@ -88,6 +88,14 @@
             <option value="Scripts">Scripts</option>
             <option value="Tools">Tools</option>
             <option value="Other">Other</option>
+          </select>
+          <select id="statusFilter" aria-label="Filter by status">
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="wip">WIP</option>
+            <option value="deprecated">Deprecated</option>
+            <option value="archived">Archived</option>
+            <option value="discontinued">Discontinued</option>
           </select>
         </div>
       </div>
@@ -194,11 +202,16 @@
     <div class="modal-card">
       <div class="modal-head">
         <div>
-          <span class="card-meta" id="previewVersion"></span>
+          <div class="chip-row">
+            <span class="card-meta" id="previewVersion"></span>
+            <span id="previewStatusBadge"></span>
+          </div>
           <h3 id="previewTitle">Mod Preview</h3>
         </div>
         <button type="button" class="icon-btn" data-close="modPreviewModal">&times;</button>
       </div>
+
+      <div class="status-banner hidden" id="previewStatusBanner"></div>
 
       <div class="preview-stage" id="previewStage"></div>
       <div class="preview-thumbs" id="previewThumbs"></div>
@@ -218,6 +231,8 @@
         <button type="button" class="btn btn-primary" id="previewDownloadBtn">Download</button>
         <button type="button" class="btn btn-ghost" id="previewVersionsBtn">Versions</button>
         <a class="btn btn-ghost hidden" id="previewRepoLink" target="_blank" rel="noopener noreferrer">Source</a>
+        <a class="btn btn-ghost hidden" id="previewEditLink">Edit</a>
+        <button type="button" class="btn btn-danger hidden" id="previewDeleteBtn">Delete Mod</button>
       </div>
     </div>
   </dialog>
