@@ -42,7 +42,7 @@
       <div class="section-head">
         <div>
           <h1>Upload Mod</h1>
-          <p class="muted">Publish a new build with categories, preview media (1 file per pick, up to 6 total), and an optional source repository.</p>
+          <p class="muted">Publish a new build with categories, status, preview media (1 file per pick, up to 6 total), and an optional source repository.</p>
         </div>
         <span class="pill" id="uploadAuthStatus">Signed out</span>
       </div>
@@ -56,7 +56,17 @@
           <span>Version</span>
           <input id="modVersion" type="text" value="1.0.0" required />
         </label>
-        <label class="full">
+        <label>
+          <span>Status</span>
+          <select id="modStatus" name="status">
+            <option value="active">Active</option>
+            <option value="wip">WIP (In development)</option>
+            <option value="deprecated">Deprecated</option>
+            <option value="archived">Archived</option>
+            <option value="discontinued">Discontinued</option>
+          </select>
+        </label>
+        <label>
           <span>Source Code Repository (optional, https://)</span>
           <input id="modRepoUrl" type="url" placeholder="https://github.com/user/nachtbahn-mod" />
         </label>
@@ -98,7 +108,7 @@
       <div class="section-head">
         <div>
           <h2>Edit or Push Update</h2>
-          <p class="muted">Edit your current version in place without creating a new release, or push a new version and keep the previous one in history.</p>
+          <p class="muted">Edit your current version in place without creating a new release, push a new version, or delete a mod.</p>
         </div>
       </div>
 
@@ -112,6 +122,16 @@
           <input id="updateVersion" type="text" required placeholder="1.1.0" />
         </label>
         <label>
+          <span>Status</span>
+          <select id="updateStatus" name="status">
+            <option value="active">Active</option>
+            <option value="wip">WIP (In development)</option>
+            <option value="deprecated">Deprecated</option>
+            <option value="archived">Archived</option>
+            <option value="discontinued">Discontinued</option>
+          </select>
+        </label>
+        <label class="full">
           <span>Source Code Repository (optional, https://)</span>
           <input id="updateRepoUrl" type="url" placeholder="https://github.com/user/nachtbahn-mod" />
         </label>
@@ -148,6 +168,9 @@
           </button>
           <button type="submit" class="btn btn-primary" id="updateSubmitBtn" data-mode="release">
             Push New Version
+          </button>
+          <button type="button" class="btn btn-danger" id="deleteModBtn">
+            Delete Mod
           </button>
           <span class="form-msg" id="updateMsg"></span>
         </div>
