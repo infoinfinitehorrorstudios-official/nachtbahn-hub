@@ -30,6 +30,8 @@ const ALLOWED_EXT = [
 ];
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_MEDIA_FILES = 6;
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const AVATAR_SIZE = 250;
 
 const SEED_MODS = [
@@ -43,6 +45,7 @@ const SEED_MODS = [
     author: 'Yvaine',
     description: 'Open-exhaust H2R tune with ECU maps (Track, H2R, Quali).',
     repo_url: '',
+    preview_media: [],
     downloads: 128,
     file_path: ''
   }
@@ -144,6 +147,20 @@ function getAvatarUrl(profile) {
     return `${data.publicUrl}?v=${ver}`;
   }
   return 'icon.png';
+}
+
+function getPreviewItems(mod) {
+  if (!Array.isArray(mod.preview_media)) return [];
+  return mod.preview_media
+    .map((item) => {
+      if (item?.url) return item;
+      if (sb && item?.path) {
+        const { data } = sb.storage.from('mods').getPublicUrl(item.path);
+        return { ...item, url: data.publicUrl };
+      }
+      return null;
+    })
+    .filter(Boolean);
 }
 
 function getLocalProfiles() {
@@ -334,6 +351,108 @@ async function triggerModDownload(mod) {
   }
 }
 
+function renderPreviewStage(item) {
+  const stage = document.getElementById('previewStage');
+  if (!stage) return;
+
+  if (!item) {
+    stage.innerHTML = `<span class="muted">No preview image or video attached.</span>`;
+    return;
+  }
+
+  if (item.type === 'video') {
+    stage.innerHTML = `<video src="${esc(item.url)}" controls playsinline preload="metadata"></video>`;
+  } else {
+    stage.innerHTML = `<img src="${esc(item.url)}" alt="Mod preview" />`;
+  }
+}
+
+function clearPreviewStage() {
+  const stage = document.getElementById('previewStage');
+  if (!stage) return;
+  const video = stage.querySelector('video');
+  if (video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+  stage.innerHTML = '';
+}
+
+async function openPreviewModal(modId) {
+  if (!modsCache.length) await fetchMods();
+  const mod = modsCache.find((m) => String(m.id) === String(modId));
+  if (!mod) return;
+
+  const authorInfo = getAuthorDisplay(mod);
+  const cats = getModCategories(mod);
+  const media = getPreviewItems(mod);
+  const safeRepo = normalizeHttpsUrl(mod.repo_url);
+
+  document.getElementById('previewTitle').textContent = mod.title || 'Mod Preview';
+  document.getElementById('previewVersion').textContent = `v${mod.version || '1.0.0'}`;
+  document.getElementById('previewDesc').textContent = mod.description || '';
+  document.getElementById('previewAuthorName').textContent = authorInfo.name;
+  document.getElementById('previewAuthorAvatar').src = authorInfo.avatar;
+  document.getElementById('previewDownloads').textContent = `${mod.downloads || 0} downloads`;
+
+  document.getElementById('previewCategories').innerHTML = cats
+    .map((c) => `<span class="pill">${esc(c)}</span>`)
+    .join('');
+
+  const thumbs = document.getElementById('previewThumbs');
+  renderPreviewStage(media[0] || null);
+
+  if (media.length > 1) {
+    thumbs.innerHTML = media
+      .map((item, i) => `
+        <button type="button" class="preview-thumb ${i === 0 ? 'active' : ''}" data-idx="${i}">
+          ${item.type === 'video' ? 'VIDEO' : `<img src="${esc(item.url)}" alt="" />`}
+        </button>
+      `)
+      .join('');
+    thumbs.querySelectorAll('[data-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        thumbs.querySelectorAll('.preview-thumb').forEach((b, j) => b.classList.toggle('active', j === idx));
+        renderPreviewStage(media[idx]);
+      });
+    });
+  } else {
+    thumbs.innerHTML = '';
+  }
+
+  const authorBtn = document.getElementById('previewAuthorBtn');
+  authorBtn.onclick = () => {
+    clearPreviewStage();
+    document.getElementById('modPreviewModal')?.close();
+    if (mod.author_id) openProfileModal(mod.author_id);
+  };
+
+  const dlBtn = document.getElementById('previewDownloadBtn');
+  dlBtn.onclick = async () => {
+    await triggerModDownload(mod);
+    if (PAGE === 'hub') await renderMods();
+  };
+
+  const verBtn = document.getElementById('previewVersionsBtn');
+  verBtn.onclick = () => {
+    clearPreviewStage();
+    document.getElementById('modPreviewModal')?.close();
+    openVersionsModal(mod.id);
+  };
+
+  const repoLink = document.getElementById('previewRepoLink');
+  if (safeRepo) {
+    repoLink.href = safeRepo;
+    repoLink.classList.remove('hidden');
+  } else {
+    repoLink.classList.add('hidden');
+  }
+
+  document.getElementById('modPreviewModal')?.showModal();
+}
+
 async function openVersionsModal(modId) {
   const mod = modsCache.find((m) => String(m.id) === String(modId));
   if (!mod) return;
@@ -433,8 +552,17 @@ async function renderMods() {
     const authorInfo = getAuthorDisplay(m);
     const profileAttr = m.author_id ? `data-profile="${esc(m.author_id)}"` : '';
     const safeRepo = normalizeHttpsUrl(m.repo_url);
+    const media = getPreviewItems(m);
+    const cover = media.find((item) => item.type === 'image') || media[0];
+    const coverHtml = cover
+      ? cover.type === 'video'
+        ? `<div class="card-cover card-actions" style="justify-content:center;align-items:center;"><span class="pill">VIDEO PREVIEW</span></div>`
+        : `<img class="card-cover" src="${esc(cover.url)}" alt="${esc(m.title)}" loading="lazy" />`
+      : '';
+
     return `
-      <article class="card" id="mod-${esc(m.id)}">
+      <article class="card" id="mod-${esc(m.id)}" data-mod-id="${esc(m.id)}">
+        ${coverHtml}
         <div class="card-top">
           <div class="chip-row">${cats.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}</div>
           <span class="card-meta">v${esc(m.version)}</span>
@@ -454,6 +582,13 @@ async function renderMods() {
       </article>
     `;
   }).join('');
+
+  grid.querySelectorAll('.card[data-mod-id]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button, a')) return;
+      void openPreviewModal(card.dataset.modId);
+    });
+  });
 
   grid.querySelectorAll('[data-profile]').forEach((btn) => {
     btn.addEventListener('click', () => openProfileModal(btn.dataset.profile));
@@ -496,6 +631,31 @@ function blobToDataUrl(blob) {
     reader.onerror = reject;
     reader.readAsDataURL(blob);
   });
+}
+
+async function uploadPreviewMedia(fileList) {
+  const files = [...(fileList || [])].slice(0, MAX_MEDIA_FILES);
+  const items = [];
+
+  for (const file of files) {
+    const isImg = file.type.startsWith('image/');
+    const isVid = file.type.startsWith('video/');
+    if (!isImg && !isVid) continue;
+    if (file.size > MAX_MEDIA_BYTES) continue;
+
+    if (sb) {
+      const safeName = file.name.replaceAll(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `${currentUserId}/media/${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${safeName}`;
+      const up = await sb.storage.from('mods').upload(path, file, { upsert: false });
+      if (!up.error) {
+        items.push({ path, type: isVid ? 'video' : 'image', mime: file.type });
+      }
+    } else if (isImg) {
+      const url = await blobToDataUrl(file);
+      items.push({ url, type: 'image', mime: file.type });
+    }
+  }
+  return items;
 }
 
 async function openProfileModal(userId) {
@@ -543,7 +703,7 @@ async function openProfileModal(userId) {
             <strong>${esc(m.title)}</strong>
             <div class="card-meta">${esc(getModCategories(m).join(', '))} &bull; v${esc(m.version)} &bull; ${m.downloads || 0} downloads</div>
           </div>
-          <span class="pill">Open</span>
+          <span class="pill">Preview</span>
         </button>
       `).join('')
     : '<p class="muted">No mods published yet.</p>';
@@ -553,7 +713,7 @@ async function openProfileModal(userId) {
       const modId = btn.dataset.openMod;
       document.getElementById('profileModal')?.close();
       if (PAGE !== 'hub') {
-        window.location.href = `index.html#mod-${encodeURIComponent(modId)}`;
+        window.location.href = `index.html#preview-${encodeURIComponent(modId)}`;
         return;
       }
       const target = document.getElementById(`mod-${modId}`);
@@ -561,9 +721,8 @@ async function openProfileModal(userId) {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         target.classList.add('card-highlight');
         setTimeout(() => target.classList.remove('card-highlight'), 1600);
-      } else {
-        await openVersionsModal(modId);
       }
+      await openPreviewModal(modId);
     });
   });
 
@@ -732,6 +891,7 @@ onId('uploadForm', 'submit', async (e) => {
   const categories = getSelectedCategories('uploadCategories');
   const description = document.getElementById('modDesc').value.trim();
   const file = document.getElementById('modFile')?.files?.[0];
+  const mediaFiles = document.getElementById('modMedia')?.files;
 
   if (file && (!isAllowedModFile(file) || file.size > MAX_FILE_BYTES)) {
     msg.textContent = 'Invalid file type or exceeds 50 MB limit.';
@@ -740,6 +900,7 @@ onId('uploadForm', 'submit', async (e) => {
 
   const profile = await ensureOwnProfile();
   const authorName = profile?.display_name || currentUserEmail || 'Rider';
+  const previewMedia = await uploadPreviewMedia(mediaFiles);
 
   if (sb) {
     let filePath = '';
@@ -762,6 +923,7 @@ onId('uploadForm', 'submit', async (e) => {
       author: authorName,
       description,
       repo_url: repoUrl,
+      preview_media: previewMedia,
       file_path: filePath
     });
     if (ins.error) {
@@ -780,6 +942,7 @@ onId('uploadForm', 'submit', async (e) => {
       author: authorName,
       description,
       repo_url: repoUrl,
+      preview_media: previewMedia,
       downloads: 0,
       file_path: ''
     });
@@ -822,6 +985,9 @@ onId('updateModForm', 'submit', async (e) => {
   const categories = getSelectedCategories('updateCategories');
   const description = document.getElementById('updateDesc').value.trim();
   const file = document.getElementById('updateFile')?.files?.[0];
+  const addedMedia = await uploadPreviewMedia(document.getElementById('updateMedia')?.files);
+  const existingMedia = Array.isArray(mod.preview_media) ? mod.preview_media : [];
+  const mergedMedia = [...existingMedia, ...addedMedia].slice(0, MAX_MEDIA_FILES);
 
   if (file && (!isAllowedModFile(file) || file.size > MAX_FILE_BYTES)) {
     msg.textContent = 'Invalid file type or exceeds 50 MB limit.';
@@ -840,7 +1006,6 @@ onId('updateModForm', 'submit', async (e) => {
   }
 
   if (sb) {
-    // Alte Version in die Historie sichern, falls sich Version oder Datei ändert
     if (mod.version !== newVersion || mod.file_path) {
       await sb.from('mod_versions').insert({
         mod_id: mod.id,
@@ -859,6 +1024,7 @@ onId('updateModForm', 'submit', async (e) => {
         categories,
         description,
         repo_url: repoUrl,
+        preview_media: mergedMedia,
         file_path: newFilePath,
         updated_at: new Date().toISOString()
       })
@@ -884,7 +1050,15 @@ onId('updateModForm', 'submit', async (e) => {
     const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
     const idx = localMods.findIndex((x) => String(x.id) === String(mod.id));
     if (idx >= 0) {
-      localMods[idx] = { ...localMods[idx], version: newVersion, category: categories[0], categories, description, repo_url: repoUrl };
+      localMods[idx] = {
+        ...localMods[idx],
+        version: newVersion,
+        category: categories[0],
+        categories,
+        description,
+        repo_url: repoUrl,
+        preview_media: mergedMedia
+      };
       localStorage.setItem(STORAGE_KEYS.mods, JSON.stringify(localMods));
     }
   }
@@ -896,9 +1070,13 @@ onId('updateModForm', 'submit', async (e) => {
 
 document.querySelectorAll('[data-close]').forEach((b) => {
   b.addEventListener('click', () => {
-    document.getElementById(b.dataset.close)?.close();
+    const dialogId = b.dataset.close;
+    if (dialogId === 'modPreviewModal') clearPreviewStage();
+    document.getElementById(dialogId)?.close();
   });
 });
+
+document.getElementById('modPreviewModal')?.addEventListener('cancel', clearPreviewStage);
 
 onId('searchInput', 'input', renderMods);
 onId('categoryFilter', 'change', renderMods);
@@ -907,7 +1085,11 @@ renderCategoryCheckboxes('uploadCategories', ['Bikes']);
 renderCategoryCheckboxes('updateCategories', ['Bikes']);
 
 await refreshSession();
-if (PAGE === 'hub' && window.location.hash.startsWith('#mod-')) {
-  const target = document.querySelector(window.location.hash);
-  target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+if (PAGE === 'hub' && window.location.hash) {
+  if (window.location.hash.startsWith('#preview-')) {
+    const id = decodeURIComponent(window.location.hash.slice('#preview-'.length));
+    await openPreviewModal(id);
+  } else if (window.location.hash.startsWith('#mod-')) {
+    document.querySelector(window.location.hash)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 }
