@@ -6,6 +6,7 @@
   --line-strong: rgba(235, 241, 247, 0.24);
   --text: #eef2f6;
   --muted: #9aa4b2;
+  --desc-gray: #bcc4d0;
   --accent: #d9382e;
   --accent-soft: rgba(217, 56, 46, 0.18);
   --accent-2: #6ee7d2;
@@ -350,8 +351,45 @@ textarea:focus {
 
 .card p {
   margin: 0;
-  color: var(--muted);
+  color: var(--desc-gray);
   font-size: 0.93rem;
+}
+
+.rich-desc {
+  color: var(--desc-gray);
+  font-size: 0.93rem;
+  line-height: 1.55;
+}
+
+.rich-desc p {
+  margin: 0 0 8px;
+  color: inherit;
+}
+
+.rich-desc p:last-child {
+  margin-bottom: 0;
+}
+
+.rich-desc ul {
+  margin: 4px 0 10px;
+  padding-left: 18px;
+  color: inherit;
+}
+
+.rich-desc li {
+  margin: 2px 0;
+}
+
+.rich-desc strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.card .rich-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .card-top {
