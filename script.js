@@ -3,9 +3,25 @@ import { SUPABASE_CONFIG } from './config.js';
 
 const STORAGE_KEYS = {
   mods: 'nb_hub_mods_v1',
+  versions: 'nb_hub_versions_v1',
   profiles: 'nb_hub_profiles_v1',
   session: 'nb_hub_session_v1'
 };
+
+const MOD_CATEGORIES = [
+  'Bikes',
+  'Map',
+  'Environment',
+  'Physics',
+  'ECU / Tuning',
+  'Audio',
+  'Liveries',
+  'HUD',
+  'Camera',
+  'Scripts',
+  'Tools',
+  'Other'
+];
 
 const ALLOWED_EXT = [
   '.zip', '.7z', '.rar',
@@ -22,9 +38,11 @@ const SEED_MODS = [
     author_id: 'demo-yvaine',
     title: 'Kawasaki Ninja H2R Ultimate',
     category: 'Bikes',
+    categories: ['Bikes', 'ECU / Tuning'],
     version: '3.1.0',
     author: 'Yvaine',
-    description: 'Open-exhaust H2R tune based on solling with ECU maps (Track, H2R, Quali on Y).',
+    description: 'Open-exhaust H2R tune with ECU maps (Track, H2R, Quali).',
+    repo_url: '',
     downloads: 128,
     file_path: ''
   }
@@ -47,12 +65,14 @@ const sb = hasCloud
     })
   : null;
 
-let currentSession = null;
+const PAGE = document.body.dataset.page || 'hub';
+
 let currentUserId = null;
 let currentUserEmail = null;
 let profilesCache = new Map();
 let modsCache = [];
 let pendingAvatarBlob = null;
+let previewObjectUrl = '';
 let lastModsError = '';
 
 function esc(s) {
@@ -61,6 +81,43 @@ function esc(s) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+}
+
+function normalizeHttpsUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  try {
+    const u = new URL(val);
+    return u.protocol === 'https:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function getModCategories(mod) {
+  if (Array.isArray(mod.categories) && mod.categories.length) {
+    return mod.categories.filter((c) => MOD_CATEGORIES.includes(c));
+  }
+  return mod.category ? [mod.category] : ['Other'];
+}
+
+function renderCategoryCheckboxes(containerId, selected = ['Bikes']) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  const set = new Set(selected);
+  box.innerHTML = MOD_CATEGORIES.map((cat) => `
+    <label class="chip-option">
+      <input type="checkbox" name="${esc(containerId)}" value="${esc(cat)}" ${set.has(cat) ? 'checked' : ''} />
+      <span>${esc(cat)}</span>
+    </label>
+  `).join('');
+}
+
+function getSelectedCategories(containerId) {
+  const box = document.getElementById(containerId);
+  if (!box) return ['Other'];
+  const picked = [...box.querySelectorAll('input[type="checkbox"]:checked')].map((i) => i.value);
+  return picked.length ? picked : ['Other'];
 }
 
 function isAllowedModFile(file) {
@@ -97,21 +154,23 @@ function saveLocalProfiles(obj) {
   localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(obj));
 }
 
+function getLocalVersions() {
+  return JSON.parse(localStorage.getItem(STORAGE_KEYS.versions) || '{}');
+}
+
+function saveLocalVersions(obj) {
+  localStorage.setItem(STORAGE_KEYS.versions, JSON.stringify(obj));
+}
+
 async function ensureOwnProfile() {
   if (!currentUserId) return null;
 
   if (sb) {
-    const { data, error } = await sb
-      .from('profiles')
-      .select('*')
-      .eq('id', currentUserId)
-      .maybeSingle();
-
-    if (!error && data) {
+    const { data } = await sb.from('profiles').select('*').eq('id', currentUserId).maybeSingle();
+    if (data) {
       profilesCache.set(data.id, data);
       return data;
     }
-
     const initial = {
       id: currentUserId,
       display_name: defaultDisplayName(currentUserEmail, currentUserId),
@@ -119,11 +178,9 @@ async function ensureOwnProfile() {
       avatar_path: ''
     };
     const ins = await sb.from('profiles').insert(initial).select().maybeSingle();
-    if (!ins.error && ins.data) {
-      profilesCache.set(ins.data.id, ins.data);
-      return ins.data;
-    }
-    return initial;
+    const record = ins.data || initial;
+    profilesCache.set(record.id, record);
+    return record;
   }
 
   const localProfiles = getLocalProfiles();
@@ -207,57 +264,18 @@ function renderAuthUI() {
   }
 }
 
-async function setCurrentSession(session) {
-  currentSession = session || null;
-  currentUserId = session?.user?.id || null;
-  currentUserEmail = session?.user?.email || null;
-
-  if (currentUserId) {
-    await ensureOwnProfile();
-  }
-  renderAuthUI();
-  await renderMods();
-}
-
-async function refreshSession() {
-  if (sb) {
-    const { data } = await sb.auth.getSession();
-    await setCurrentSession(data?.session || null);
-  } else {
-    const localSession = JSON.parse(localStorage.getItem(STORAGE_KEYS.session) || 'null');
-    if (localSession?.email) {
-      await setCurrentSession({ user: { id: localSession.id || localSession.email, email: localSession.email } });
-    } else {
-      await setCurrentSession(null);
-    }
-  }
-}
-
-if (sb) {
-  sb.auth.onAuthStateChange((_event, session) => {
-    void setCurrentSession(session);
-  });
-}
-
 async function fetchMods() {
   lastModsError = '';
 
   if (sb) {
     const ordered = await sb.from('mods').select('*').order('created_at', { ascending: false });
-    if (!ordered.error && Array.isArray(ordered.data)) {
-      modsCache = ordered.data;
+    const res = ordered.error ? await sb.from('mods').select('*') : ordered;
+    if (!res.error && Array.isArray(res.data)) {
+      modsCache = res.data;
       await fetchProfilesMap(modsCache.map((m) => m.author_id));
       return modsCache;
     }
-
-    const fallback = await sb.from('mods').select('*');
-    if (!fallback.error && Array.isArray(fallback.data)) {
-      modsCache = fallback.data;
-      await fetchProfilesMap(modsCache.map((m) => m.author_id));
-      return modsCache;
-    }
-
-    lastModsError = fallback.error?.message || ordered.error?.message || 'Failed to load mods.';
+    lastModsError = res.error?.message || 'Failed to load mods.';
     modsCache = [];
     return [];
   }
@@ -267,7 +285,124 @@ async function fetchMods() {
   return modsCache;
 }
 
+function populateUpdateModSelect() {
+  const sel = document.getElementById('updateModSelect');
+  if (!sel) return;
+
+  const mine = currentUserId ? modsCache.filter((m) => m.author_id === currentUserId) : [];
+  if (!mine.length) {
+    sel.innerHTML = '<option value="">Sign in to manage your mods</option>';
+    return;
+  }
+
+  sel.innerHTML = mine
+    .map((m) => `<option value="${esc(m.id)}">${esc(m.title)} (v${esc(m.version)})</option>`)
+    .join('');
+
+  syncUpdateFormFromSelected();
+}
+
+function syncUpdateFormFromSelected() {
+  const sel = document.getElementById('updateModSelect');
+  if (!sel) return;
+  const mod = modsCache.find((m) => String(m.id) === sel.value);
+  if (!mod) return;
+
+  document.getElementById('updateVersion').value = mod.version || '1.0.0';
+  document.getElementById('updateRepoUrl').value = mod.repo_url || '';
+  document.getElementById('updateDesc').value = mod.description || '';
+  renderCategoryCheckboxes('updateCategories', getModCategories(mod));
+}
+
+async function triggerModDownload(mod) {
+  if (sb && mod.file_path) {
+    const { data } = sb.storage.from('mods').getPublicUrl(mod.file_path);
+    window.open(data.publicUrl, '_blank', 'noopener');
+    if (!String(mod.id).startsWith('demo-')) {
+      await sb.rpc('increment_downloads', { mod_id: mod.id });
+    }
+  } else {
+    const blob = new Blob(
+      [JSON.stringify({ title: mod.title, version: mod.version, author: getAuthorDisplay(mod).name }, null, 2)],
+      { type: 'application/json' }
+    );
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${String(mod.title || 'mod').toLowerCase().replaceAll(/\s+/g, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+}
+
+async function openVersionsModal(modId) {
+  const mod = modsCache.find((m) => String(m.id) === String(modId));
+  if (!mod) return;
+
+  document.getElementById('versionsModalTitle').textContent = `${mod.title} — Versions`;
+  const repoBox = document.getElementById('versionsRepoBox');
+  const safeRepo = normalizeHttpsUrl(mod.repo_url);
+  repoBox.innerHTML = safeRepo
+    ? `Source repo: <a href="${esc(safeRepo)}" target="_blank" rel="noopener noreferrer">${esc(safeRepo)}</a>`
+    : 'No external source repository linked.';
+
+  let versions = [];
+  if (sb && !String(mod.id).startsWith('demo-')) {
+    const { data } = await sb
+      .from('mod_versions')
+      .select('*')
+      .eq('mod_id', mod.id)
+      .order('created_at', { ascending: false });
+    versions = Array.isArray(data) ? data : [];
+  } else {
+    versions = getLocalVersions()[mod.id] || [];
+  }
+
+  const list = document.getElementById('versionsList');
+  list.innerHTML = `
+    <div class="profile-mod-item">
+      <div>
+        <strong>Current: v${esc(mod.version)}</strong>
+        <div class="card-meta">${esc(mod.description)} &bull; ${mod.downloads || 0} downloads</div>
+      </div>
+      <button type="button" class="btn btn-primary" id="dlCurrentVersionBtn">Download</button>
+    </div>
+    ${versions.map((v) => `
+      <div class="profile-mod-item">
+        <div>
+          <strong>v${esc(v.version)}</strong>
+          <div class="card-meta">${esc(v.changelog || 'Previous release')} &bull; ${v.downloads || 0} downloads</div>
+        </div>
+        ${v.file_path
+          ? `<button type="button" class="btn btn-ghost" data-dl-ver="${esc(v.id)}" data-path="${esc(v.file_path)}">Download</button>`
+          : '<span class="card-meta">Metadata only</span>'}
+      </div>
+    `).join('')}
+  `;
+
+  document.getElementById('dlCurrentVersionBtn')?.addEventListener('click', async () => {
+    await triggerModDownload(mod);
+    if (PAGE === 'hub') await renderMods();
+  });
+
+  list.querySelectorAll('[data-dl-ver]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const path = btn.dataset.path;
+      const vid = btn.dataset.dlVer;
+      if (sb && path) {
+        const { data } = sb.storage.from('mods').getPublicUrl(path);
+        window.open(data.publicUrl, '_blank', 'noopener');
+        await sb.rpc('increment_version_downloads', { version_id: vid });
+        await openVersionsModal(mod.id);
+      }
+    });
+  });
+
+  document.getElementById('versionsModal')?.showModal();
+}
+
 async function renderMods() {
+  if (PAGE !== 'hub') return;
+
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   const cat = document.getElementById('categoryFilter')?.value || 'all';
   const grid = document.getElementById('modGrid');
@@ -280,10 +415,11 @@ async function renderMods() {
   }
 
   const mods = allMods.filter((m) => {
+    const cats = getModCategories(m);
     const authorName = getAuthorDisplay(m).name.toLowerCase();
     return (
-      (cat === 'all' || m.category === cat) &&
-      (!q || `${m.title || ''} ${authorName} ${m.author || ''} ${m.description || ''}`.toLowerCase().includes(q))
+      (cat === 'all' || cats.includes(cat)) &&
+      (!q || `${m.title || ''} ${cats.join(' ')} ${authorName} ${m.author || ''} ${m.description || ''}`.toLowerCase().includes(q))
     );
   });
 
@@ -293,11 +429,16 @@ async function renderMods() {
   }
 
   grid.innerHTML = mods.map((m) => {
+    const cats = getModCategories(m);
     const authorInfo = getAuthorDisplay(m);
     const profileAttr = m.author_id ? `data-profile="${esc(m.author_id)}"` : '';
+    const safeRepo = normalizeHttpsUrl(m.repo_url);
     return `
-      <article class="card">
-        <div class="card-top"><span class="pill">${esc(m.category)}</span><span class="card-meta">v${esc(m.version)}</span></div>
+      <article class="card" id="mod-${esc(m.id)}">
+        <div class="card-top">
+          <div class="chip-row">${cats.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}</div>
+          <span class="card-meta">v${esc(m.version)}</span>
+        </div>
         <h3>${esc(m.title)}</h3>
         <p>${esc(m.description)}</p>
         <button type="button" class="author-btn" ${profileAttr}>
@@ -305,7 +446,11 @@ async function renderMods() {
           <span>${esc(authorInfo.name)}</span>
         </button>
         <div class="card-meta">${m.downloads || 0} downloads</div>
-        <button type="button" class="btn btn-primary" data-dl="${esc(m.id)}">Download</button>
+        <div class="card-actions">
+          <button type="button" class="btn btn-primary" data-dl="${esc(m.id)}">Download</button>
+          <button type="button" class="btn btn-ghost" data-ver="${esc(m.id)}">Versions</button>
+          ${safeRepo ? `<a class="btn btn-ghost" href="${esc(safeRepo)}" target="_blank" rel="noopener noreferrer">Source</a>` : ''}
+        </div>
       </article>
     `;
   }).join('');
@@ -314,28 +459,15 @@ async function renderMods() {
     btn.addEventListener('click', () => openProfileModal(btn.dataset.profile));
   });
 
+  grid.querySelectorAll('[data-ver]').forEach((btn) => {
+    btn.addEventListener('click', () => openVersionsModal(btn.dataset.ver));
+  });
+
   grid.querySelectorAll('[data-dl]').forEach((btn) => {
     btn.onclick = async () => {
       const mod = mods.find((x) => String(x.id) === btn.dataset.dl);
       if (!mod) return;
-
-      if (sb && mod.file_path) {
-        const { data } = sb.storage.from('mods').getPublicUrl(mod.file_path);
-        window.open(data.publicUrl, '_blank', 'noopener');
-        if (!String(mod.id).startsWith('demo-')) {
-          await sb.rpc('increment_downloads', { mod_id: mod.id });
-        }
-      } else {
-        const blob = new Blob(
-          [JSON.stringify({ title: mod.title, version: mod.version, author: getAuthorDisplay(mod).name }, null, 2)],
-          { type: 'application/json' }
-        );
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `${String(mod.title || 'mod').toLowerCase().replaceAll(/\s+/g, '_')}.json`;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      }
+      await triggerModDownload(mod);
       await renderMods();
     };
   });
@@ -347,20 +479,14 @@ async function cropAvatarTo250(file) {
   canvas.width = AVATAR_SIZE;
   canvas.height = AVATAR_SIZE;
   const ctx = canvas.getContext('2d');
-
-  const srcSide = Math.min(bitmap.width, bitmap.height);
-  const sx = (bitmap.width - srcSide) / 2;
-  const sy = (bitmap.height - srcSide) / 2;
-
-  ctx.clearRect(0, 0, AVATAR_SIZE, AVATAR_SIZE);
-  ctx.drawImage(bitmap, sx, sy, srcSide, srcSide, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
+  const side = Math.min(bitmap.width, bitmap.height);
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
   bitmap.close();
 
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86));
-  if (blob) return { blob, ext: 'webp', mime: 'image/webp' };
-
-  const pngBlob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  return { blob: pngBlob, ext: 'png', mime: 'image/png' };
+  const webp = await new Promise((r) => canvas.toBlob(r, 'image/webp', 0.86));
+  if (webp) return { blob: webp, ext: 'webp', mime: 'image/webp' };
+  const png = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+  return { blob: png, ext: 'png', mime: 'image/png' };
 }
 
 function blobToDataUrl(blob) {
@@ -374,7 +500,9 @@ function blobToDataUrl(blob) {
 
 async function openProfileModal(userId) {
   if (!userId) return;
+  if (!modsCache.length) await fetchMods();
   await fetchProfilesMap([userId]);
+
   const profile = profilesCache.get(userId) || {
     id: userId,
     display_name: defaultDisplayName('', userId),
@@ -398,7 +526,6 @@ async function openProfileModal(userId) {
 
   if (isOwner) {
     form.classList.remove('hidden');
-    form.dataset.userId = userId;
     document.getElementById('profileNameInput').value = profile.display_name || '';
     document.getElementById('profileBioInput').value = profile.bio || '';
     document.getElementById('profileAvatarInput').value = '';
@@ -411,30 +538,85 @@ async function openProfileModal(userId) {
   const modsList = document.getElementById('profileModsList');
   modsList.innerHTML = userMods.length
     ? userMods.map((m) => `
-        <div class="profile-mod-item">
+        <button type="button" class="profile-mod-item profile-mod-btn" data-open-mod="${esc(m.id)}">
           <div>
             <strong>${esc(m.title)}</strong>
-            <div class="card-meta">${esc(m.category)} &bull; v${esc(m.version)} &bull; ${m.downloads || 0} downloads</div>
+            <div class="card-meta">${esc(getModCategories(m).join(', '))} &bull; v${esc(m.version)} &bull; ${m.downloads || 0} downloads</div>
           </div>
-          <span class="pill">${esc(m.category)}</span>
-        </div>
+          <span class="pill">Open</span>
+        </button>
       `).join('')
     : '<p class="muted">No mods published yet.</p>';
+
+  modsList.querySelectorAll('[data-open-mod]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const modId = btn.dataset.openMod;
+      document.getElementById('profileModal')?.close();
+      if (PAGE !== 'hub') {
+        window.location.href = `index.html#mod-${encodeURIComponent(modId)}`;
+        return;
+      }
+      const target = document.getElementById(`mod-${modId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.add('card-highlight');
+        setTimeout(() => target.classList.remove('card-highlight'), 1600);
+      } else {
+        await openVersionsModal(modId);
+      }
+    });
+  });
 
   document.getElementById('profileModal')?.showModal();
 }
 
+async function setCurrentSession(session) {
+  currentUserId = session?.user?.id || null;
+  currentUserEmail = session?.user?.email || null;
+
+  if (currentUserId) await ensureOwnProfile();
+  renderAuthUI();
+  if (PAGE === 'hub') {
+    await renderMods();
+  } else {
+    await fetchMods();
+    populateUpdateModSelect();
+  }
+}
+
+async function refreshSession() {
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    await setCurrentSession(data?.session || null);
+  } else {
+    const localSession = JSON.parse(localStorage.getItem(STORAGE_KEYS.session) || 'null');
+    if (localSession?.email) {
+      await setCurrentSession({ user: { id: localSession.id || localSession.email, email: localSession.email } });
+    } else {
+      await setCurrentSession(null);
+    }
+  }
+}
+
+if (sb) {
+  sb.auth.onAuthStateChange((_event, session) => {
+    void setCurrentSession(session);
+  });
+}
+
 onId('profileAvatarInput', 'change', async (e) => {
   const file = e.target.files?.[0];
-  const info = document.getElementById('avatarInfo');
-  const preview = document.getElementById('avatarPreview');
   if (!file) return;
-
-  const processed = await cropAvatarTo250(file);
-  pendingAvatarBlob = processed;
-  const url = URL.createObjectURL(processed.blob);
-  if (preview) preview.src = url;
-  if (info) info.textContent = `250×250 px (${Math.ceil(processed.blob.size / 1024)} KB)`;
+  try {
+    const processed = await cropAvatarTo250(file);
+    pendingAvatarBlob = processed;
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = URL.createObjectURL(processed.blob);
+    document.getElementById('avatarPreview').src = previewObjectUrl;
+    document.getElementById('avatarInfo').textContent = `250×250 px (${Math.ceil(processed.blob.size / 1024)} KB)`;
+  } catch {
+    document.getElementById('profileMsg').textContent = 'Could not read image file.';
+  }
 });
 
 onId('profileEditForm', 'submit', async (e) => {
@@ -444,13 +626,8 @@ onId('profileEditForm', 'submit', async (e) => {
   const displayName = document.getElementById('profileNameInput').value.trim().slice(0, 32);
   const bio = document.getElementById('profileBioInput').value.trim().slice(0, 200);
   const msg = document.getElementById('profileMsg');
-
-  if (!displayName) {
-    if (msg) msg.textContent = 'Display name is required.';
-    return;
-  }
-
   const updatedAt = new Date().toISOString();
+
   let avatarPath = profilesCache.get(currentUserId)?.avatar_path || '';
   let avatarDataUrl = profilesCache.get(currentUserId)?.avatar_data_url || '';
 
@@ -462,7 +639,7 @@ onId('profileEditForm', 'submit', async (e) => {
         contentType: pendingAvatarBlob.mime
       });
       if (up.error) {
-        if (msg) msg.textContent = up.error.message;
+        msg.textContent = up.error.message;
         return;
       }
     } else {
@@ -473,40 +650,26 @@ onId('profileEditForm', 'submit', async (e) => {
   if (sb) {
     const { data, error } = await sb
       .from('profiles')
-      .upsert({
-        id: currentUserId,
-        display_name: displayName,
-        bio,
-        avatar_path: avatarPath,
-        updated_at: updatedAt
-      })
+      .upsert({ id: currentUserId, display_name: displayName, bio, avatar_path: avatarPath, updated_at: updatedAt })
       .select()
       .single();
-
     if (error) {
-      if (msg) msg.textContent = error.message;
+      msg.textContent = error.message;
       return;
     }
     profilesCache.set(currentUserId, data);
   } else {
     const localProfiles = getLocalProfiles();
-    const record = {
-      id: currentUserId,
-      display_name: displayName,
-      bio,
-      avatar_path: avatarPath,
-      avatar_data_url: avatarDataUrl,
-      updated_at: updatedAt
-    };
+    const record = { id: currentUserId, display_name: displayName, bio, avatar_path: avatarPath, avatar_data_url: avatarDataUrl, updated_at: updatedAt };
     localProfiles[currentUserId] = record;
     saveLocalProfiles(localProfiles);
     profilesCache.set(currentUserId, record);
   }
 
   pendingAvatarBlob = null;
-  if (msg) msg.textContent = 'Profile saved.';
+  msg.textContent = 'Profile saved.';
   renderAuthUI();
-  await renderMods();
+  if (PAGE === 'hub') await renderMods();
   await openProfileModal(currentUserId);
 });
 
@@ -515,8 +678,7 @@ document.querySelectorAll('[data-auth-tab]').forEach((t) => {
   t.onclick = () => {
     authTab = t.dataset.authTab;
     document.querySelectorAll('[data-auth-tab]').forEach((x) => x.classList.toggle('active', x === t));
-    const titleEl = document.getElementById('authTitle');
-    if (titleEl) titleEl.textContent = authTab === 'login' ? 'Sign in' : 'Create account';
+    document.getElementById('authTitle').textContent = authTab === 'login' ? 'Sign in' : 'Create account';
   };
 });
 
@@ -531,11 +693,11 @@ onId('authForm', 'submit', async (e) => {
       ? await sb.auth.signUp({ email, password })
       : await sb.auth.signInWithPassword({ email, password });
     if (res.error) {
-      if (msg) msg.textContent = res.error.message;
+      msg.textContent = res.error.message;
       return;
     }
     if (authTab === 'register' && !res.data?.session) {
-      if (msg) msg.textContent = 'Account created. Check your email to confirm your login.';
+      msg.textContent = 'Account created. Check your email to confirm your login.';
       return;
     }
     await setCurrentSession(res.data?.session || null);
@@ -545,7 +707,7 @@ onId('authForm', 'submit', async (e) => {
     await setCurrentSession({ user: localSession });
   }
 
-  if (msg) msg.textContent = '';
+  msg.textContent = '';
   document.getElementById('authModal')?.close();
 });
 
@@ -553,26 +715,27 @@ onId('uploadForm', 'submit', async (e) => {
   e.preventDefault();
   const msg = document.getElementById('uploadMsg');
   if (!currentUserId) {
-    if (msg) msg.textContent = 'Sign in required.';
+    msg.textContent = 'Sign in required.';
     document.getElementById('authModal')?.showModal();
     return;
   }
 
-  const title = document.getElementById('modTitle')?.value.trim() || '';
-  const category = document.getElementById('modCategory')?.value || 'Bikes';
-  const version = document.getElementById('modVersion')?.value.trim() || '1.0.0';
-  const description = document.getElementById('modDesc')?.value.trim() || '';
+  const title = document.getElementById('modTitle').value.trim();
+  const version = document.getElementById('modVersion').value.trim() || '1.0.0';
+  const rawRepo = document.getElementById('modRepoUrl').value.trim();
+  const repoUrl = normalizeHttpsUrl(rawRepo);
+  if (rawRepo && !repoUrl) {
+    msg.textContent = 'Repository URL must start with https://.';
+    return;
+  }
+
+  const categories = getSelectedCategories('uploadCategories');
+  const description = document.getElementById('modDesc').value.trim();
   const file = document.getElementById('modFile')?.files?.[0];
 
-  if (file) {
-    if (!isAllowedModFile(file)) {
-      if (msg) msg.textContent = 'Unsupported file type. Use .zip, .7z, .tar.gz, .tar.xz, .js, .json, .ogg, .wav, or .glb.';
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      if (msg) msg.textContent = 'File exceeds 50 MB limit.';
-      return;
-    }
+  if (file && (!isAllowedModFile(file) || file.size > MAX_FILE_BYTES)) {
+    msg.textContent = 'Invalid file type or exceeds 50 MB limit.';
+    return;
   }
 
   const profile = await ensureOwnProfile();
@@ -585,7 +748,7 @@ onId('uploadForm', 'submit', async (e) => {
       filePath = `${currentUserId}/${Date.now()}_${safeName}`;
       const up = await sb.storage.from('mods').upload(filePath, file, { upsert: false });
       if (up.error) {
-        if (msg) msg.textContent = up.error.message;
+        msg.textContent = up.error.message;
         return;
       }
     }
@@ -593,14 +756,16 @@ onId('uploadForm', 'submit', async (e) => {
     const ins = await sb.from('mods').insert({
       author_id: currentUserId,
       title,
-      category,
+      category: categories[0],
+      categories,
       version,
       author: authorName,
       description,
+      repo_url: repoUrl,
       file_path: filePath
     });
     if (ins.error) {
-      if (msg) msg.textContent = ins.error.message;
+      msg.textContent = ins.error.message;
       return;
     }
   } else {
@@ -609,10 +774,12 @@ onId('uploadForm', 'submit', async (e) => {
       id: String(Date.now()),
       author_id: currentUserId,
       title,
-      category,
+      category: categories[0],
+      categories,
       version,
       author: authorName,
       description,
+      repo_url: repoUrl,
       downloads: 0,
       file_path: ''
     });
@@ -620,16 +787,111 @@ onId('uploadForm', 'submit', async (e) => {
   }
 
   e.target.reset();
-  const searchEl = document.getElementById('searchInput');
-  const catEl = document.getElementById('categoryFilter');
-  if (searchEl) searchEl.value = '';
-  if (catEl) catEl.value = 'all';
-  if (msg) msg.textContent = 'Published.';
-  await renderMods();
+  renderCategoryCheckboxes('uploadCategories', ['Bikes']);
+  msg.textContent = 'Published.';
+  await fetchMods();
+  populateUpdateModSelect();
 });
 
-onId('heroUploadBtn', 'click', () => {
-  document.getElementById('upload')?.scrollIntoView({ behavior: 'smooth' });
+onId('updateModSelect', 'change', syncUpdateFormFromSelected);
+
+onId('updateModForm', 'submit', async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById('updateMsg');
+  if (!currentUserId) {
+    msg.textContent = 'Sign in required.';
+    document.getElementById('authModal')?.showModal();
+    return;
+  }
+
+  const modId = document.getElementById('updateModSelect').value;
+  const mod = modsCache.find((m) => String(m.id) === modId);
+  if (!mod || mod.author_id !== currentUserId) {
+    msg.textContent = 'Select one of your own mods.';
+    return;
+  }
+
+  const newVersion = document.getElementById('updateVersion').value.trim();
+  const rawRepo = document.getElementById('updateRepoUrl').value.trim();
+  const repoUrl = normalizeHttpsUrl(rawRepo);
+  if (rawRepo && !repoUrl) {
+    msg.textContent = 'Repository URL must start with https://.';
+    return;
+  }
+
+  const categories = getSelectedCategories('updateCategories');
+  const description = document.getElementById('updateDesc').value.trim();
+  const file = document.getElementById('updateFile')?.files?.[0];
+
+  if (file && (!isAllowedModFile(file) || file.size > MAX_FILE_BYTES)) {
+    msg.textContent = 'Invalid file type or exceeds 50 MB limit.';
+    return;
+  }
+
+  let newFilePath = mod.file_path || '';
+  if (sb && file) {
+    const safeName = file.name.replaceAll(/[^a-zA-Z0-9._-]/g, '_');
+    newFilePath = `${currentUserId}/${Date.now()}_${safeName}`;
+    const up = await sb.storage.from('mods').upload(newFilePath, file, { upsert: false });
+    if (up.error) {
+      msg.textContent = up.error.message;
+      return;
+    }
+  }
+
+  if (sb) {
+    // Alte Version in die Historie sichern, falls sich Version oder Datei ändert
+    if (mod.version !== newVersion || mod.file_path) {
+      await sb.from('mod_versions').insert({
+        mod_id: mod.id,
+        version: mod.version,
+        changelog: mod.description || '',
+        file_path: mod.file_path || '',
+        downloads: mod.downloads || 0
+      });
+    }
+
+    const upd = await sb
+      .from('mods')
+      .update({
+        version: newVersion,
+        category: categories[0],
+        categories,
+        description,
+        repo_url: repoUrl,
+        file_path: newFilePath,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', mod.id)
+      .eq('author_id', currentUserId);
+
+    if (upd.error) {
+      msg.textContent = upd.error.message;
+      return;
+    }
+  } else {
+    const allVersions = getLocalVersions();
+    allVersions[mod.id] = allVersions[mod.id] || [];
+    allVersions[mod.id].unshift({
+      id: String(Date.now()),
+      version: mod.version,
+      changelog: mod.description,
+      file_path: '',
+      downloads: mod.downloads || 0
+    });
+    saveLocalVersions(allVersions);
+
+    const localMods = JSON.parse(localStorage.getItem(STORAGE_KEYS.mods) || 'null') || SEED_MODS;
+    const idx = localMods.findIndex((x) => String(x.id) === String(mod.id));
+    if (idx >= 0) {
+      localMods[idx] = { ...localMods[idx], version: newVersion, category: categories[0], categories, description, repo_url: repoUrl };
+      localStorage.setItem(STORAGE_KEYS.mods, JSON.stringify(localMods));
+    }
+  }
+
+  msg.textContent = `Updated to v${newVersion}. Previous version kept in history.`;
+  await fetchMods();
+  populateUpdateModSelect();
 });
 
 document.querySelectorAll('[data-close]').forEach((b) => {
@@ -641,4 +903,11 @@ document.querySelectorAll('[data-close]').forEach((b) => {
 onId('searchInput', 'input', renderMods);
 onId('categoryFilter', 'change', renderMods);
 
+renderCategoryCheckboxes('uploadCategories', ['Bikes']);
+renderCategoryCheckboxes('updateCategories', ['Bikes']);
+
 await refreshSession();
+if (PAGE === 'hub' && window.location.hash.startsWith('#mod-')) {
+  const target = document.querySelector(window.location.hash);
+  target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
